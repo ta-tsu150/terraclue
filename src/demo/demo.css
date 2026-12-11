@@ -1,0 +1,73 @@
+/* DemoMapProvider が作る要素の見た目。Google 版では使わない */
+
+.demo-pano {
+  --demo-hue: 200;
+  display: grid;
+  place-content: center;
+  gap: 0.25rem;
+  height: 100%;
+  text-align: center;
+  color: #fff;
+  background:
+    linear-gradient(to bottom, hsl(var(--demo-hue) 60% 70%) 0 55%, hsl(var(--demo-hue) 25% 35%) 55% 100%);
+}
+
+.demo-pano__label {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.demo-pano__note {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.demo-map {
+  position: relative;
+  height: 100%;
+  cursor: crosshair;
+  background-color: #eef1ea;
+  background-image:
+    linear-gradient(#d3d9cc 1px, transparent 1px),
+    linear-gradient(90deg, #d3d9cc 1px, transparent 1px);
+  background-size: 10% 10%;
+}
+
+.demo-map__layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.demo-map__line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.demo-map__line line {
+  stroke: #333;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.demo-pin {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+.demo-pin--guess {
+  background: #2563eb;
+}
+
+.demo-pin--answer {
+  background: #dc2626;
+}
