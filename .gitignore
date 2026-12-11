@@ -22,3 +22,32 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Nuxt / Node
+node_modules/
+.nuxt/
+.output/
+.data/
+dist/
+.nitro/
+.cache/
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+
+# Local-only working directories (not published)
+/tools/
+.claude
+/claude/
+/Docs/
+/themes/
+
+# AI agent settings (local only)
+/.agents/
