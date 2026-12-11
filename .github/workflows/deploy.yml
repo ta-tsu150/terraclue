@@ -33,6 +33,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Same order as the portfolio: a lint error stops the deploy before the build.
+      - name: Lint
+        run: npm run lint
+
+      # Unit tests use a fake MapProvider, so they need no API key and cost nothing.
+      - name: Test
+        run: npm test
+
       # `build` runs vue-tsc before vite build, so a type error stops the deploy.
       - name: Build
         run: npm run build
