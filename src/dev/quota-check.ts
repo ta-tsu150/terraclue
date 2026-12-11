@@ -23,6 +23,16 @@ function log(message: string): void {
   logEl.textContent = `${time}  ${message}\n${logEl.textContent ?? ''}`
 }
 
+// Maps JavaScript API はクォータ超過などのエラーをコンソールに出す。見落とさないようページのログにも写す。
+for (const level of ['error', 'warn'] as const) {
+  const original = console[level].bind(console)
+  console[level] = (...args: unknown[]) => {
+    original(...args)
+    const text = args.map(String).join(' ')
+    if (/google|maps/i.test(text)) log(`コンソール（${level}）: ${text.slice(0, 300)}`)
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 async function findPanoId(location: google.maps.LatLngLiteral): Promise<string> {
@@ -47,6 +57,7 @@ const PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
 
 let created = 0
 
+// 新しいパノラマを作り、状態が決まる（OK か失敗）まで待つ。待ちきれなければ打ち切る。
 async function createPanorama(): Promise<void> {
   const { streetView } = await loadMapsLibraries()
   const pano = await findPanoId(SPOTS[created % SPOTS.length]!)
@@ -54,11 +65,41 @@ async function createPanorama(): Promise<void> {
   const host = document.createElement('div')
   host.style.height = '100%'
   panoEl.replaceChildren(host)
-  const panorama = new streetView.StreetViewPanorama(host, { ...PANORAMA_OPTIONS, pano })
   created += 1
   const n = created
+  const panorama = new streetView.StreetViewPanorama(host, { ...PANORAMA_OPTIONS, pano })
   log(`パノラマ #${n} を作成`)
-  panorama.addListener('status_changed', () => log(`パノラマ #${n} の状態: ${panorama.getStatus()}`))
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      log(`パノラマ #${n}: ${STATUS_TIMEOUT_MS / 1000}秒待っても状態が決まらない`)
+      resolve()
+    }, STATUS_TIMEOUT_MS)
+    panorama.addListener('status_changed', () => {
+      log(`パノラマ #${n} の状態: ${panorama.getStatus()}`)
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
+const STATUS_TIMEOUT_MS = 5000
+// 1分あたり1人20回の上限（Map loads per minute per user）を、1分以内に超えるための回数と間隔
+const BURST_COUNT = 21
+const BURST_INTERVAL_MS = 2000
+
+// 関門1の代わり。無料トライアル中は日次上限を 3 に下げられないため、
+// 既に設定してある「1分あたり1人20回」の上限で、パノラマが Map loads に数えられるかを見る。
+async function burstPanoramas(): Promise<void> {
+  log(`${BURST_COUNT}回のパノラマ作成を始める（${BURST_INTERVAL_MS / 1000}秒ごと）`)
+  const startedAt = performance.now()
+  for (let i = 0; i < BURST_COUNT; i += 1) {
+    const stepStartedAt = performance.now()
+    await createPanorama()
+    const rest = BURST_INTERVAL_MS - (performance.now() - stepStartedAt)
+    if (rest > 0) await sleep(rest)
+  }
+  const seconds = ((performance.now() - startedAt) / 1000).toFixed(1)
+  log(`${BURST_COUNT}回の作成が終わった（${seconds}秒）。21回目が表示されず、コンソールにエラーが出ていれば合格`)
 }
 
 async function replayOneGame(): Promise<void> {
@@ -92,4 +133,5 @@ function bind(selector: string, action: () => Promise<void>): void {
 }
 
 bind('#new-panorama', createPanorama)
+bind('#burst', burstPanoramas)
 bind('#one-game', replayOneGame)
