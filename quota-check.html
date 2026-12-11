@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>課金防止の実測（開発用）</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; line-height: 1.6; }
+      h1 { font-size: 1.2rem; }
+      section { border: 1px solid #8884; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+      button { font-size: 1rem; padding: 8px 12px; margin: 4px 0; }
+      #stage { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; height: 320px; }
+      #stage > div { background: #8882; min-height: 0; }
+      #log { font-family: ui-monospace, monospace; font-size: 0.85rem; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>課金防止の実測（開発用・本番には含まれない）</h1>
+    <p>Phase 0 調査レポートの手順6・7を確かめるためのページ。ブラウザの開発者ツールのコンソールも開いておく。</p>
+
+    <section>
+      <h2>手順6：日次クォータでパノラマが止まるか</h2>
+      <p>コンソールで日次上限を 3 にしてから、下のボタンを4回押す。押すたびにパノラマを<strong>新しく作る</strong>（＝1回課金される操作）。4回目が表示されず、コンソールにクォータのエラーが出れば合格。確認後は上限を 150 に戻す。</p>
+      <button id="new-panorama" type="button">新しいパノラマを1つ作る</button>
+    </section>
+
+    <section>
+      <h2>手順7：1ゲームで何回課金されるか</h2>
+      <p>押すと地図とパノラマを1つずつ作り、5地点を3秒ごとに切り替える（インスタンスは作り直さない）。数分おいてから Google Maps Platform の Metrics で、Dynamic Street View と Dynamic Maps がそれぞれ 1 だけ増えているかを見る。</p>
+      <button id="one-game" type="button">1ゲームを再現する</button>
+    </section>
+
+    <div id="stage"><div id="map"></div><div id="pano"></div></div>
+    <h2>ログ</h2>
+    <div id="log"></div>
+
+    <script type="module" src="/src/dev/quota-check.ts"></script>
+  </body>
+</html>
