@@ -1,0 +1,272 @@
+import { haversineDistanceMeters, type Bounds, type LatLng } from '../game/geo'
+import type { MapProvider } from '../game/provider'
+import type { Spot } from '../game/spots'
+import { loadMapsLibraries } from './loader'
+import './google.css'
+
+export interface GoogleLibraries {
+  maps: google.maps.MapsLibrary
+  streetView: google.maps.StreetViewLibrary
+}
+
+export interface GoogleMapProviderOptions {
+  /** 出題地域の範囲。回答用の地図は、ラウンドの始めにこの範囲を映す */
+  bounds: Bounds
+  /** Maps JavaScript API の読み込み。テストではフェイクを渡す */
+  load?: () => Promise<GoogleLibraries>
+  /** 地点の座標から、この半径（m）の中で一番近い屋外のパノラマを探す */
+  searchRadiusMeters?: number
+  /** パノラマの表示を待つ時間（ms）。過ぎたら表示できなかった扱いにする */
+  statusTimeoutMs?: number
+}
+
+/**
+ * 出題用のパノラマの見せ方。住所と道路名は答えになるので出さない。
+ * Google のロゴ・著作権表示・規約のリンクは消さない（規約で求められている）。
+ * スマートフォンで向きのセンサーの許可を求められないよう、モーション操作は切る。
+ */
+export const PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
+  addressControl: false,
+  showRoadLabels: false,
+  enableCloseButton: false,
+  motionTracking: false,
+  motionTrackingControl: false,
+  fullscreenControl: true,
+  visible: false,
+}
+
+/**
+ * 回答用の地図。地図の上から Street View を開けると答えが分かり、しかも別に課金されるので、ペグマンは出さない。
+ * gestureHandling: 'greedy' で、スマートフォンでも指1本で地図を動かせるようにする（ゲーム中の画面はスクロールしない）。
+ */
+export const MAP_OPTIONS: google.maps.MapOptions = {
+  streetViewControl: false,
+  mapTypeControl: false,
+  fullscreenControl: false,
+  clickableIcons: false,
+  gestureHandling: 'greedy',
+}
+
+/** 正解と回答が近すぎるとき、地図を寄せすぎないための大きさ */
+const CLOSE_RESULT_METERS = 50
+const CLOSE_RESULT_ZOOM = 17
+const RESULT_PADDING_PX = 48
+
+type PinKind = 'guess' | 'answer'
+
+interface Pin {
+  setMap(map: google.maps.Map | null): void
+  moveTo(position: LatLng): void
+}
+
+/**
+ * 地図の上のピン。AdvancedMarkerElement は Map ID（地図管理の設定）が必要で、
+ * 旧来の Marker は非推奨なので、OverlayView で小さな丸を描く。
+ * OverlayView は API を読み込んだあとでないと継承できないので、読み込み後にクラスを作る。
+ */
+function definePin(maps: google.maps.MapsLibrary): new (position: LatLng, kind: PinKind) => Pin {
+  return class extends maps.OverlayView implements Pin {
+    readonly element: HTMLDivElement
+    position: LatLng
+
+    constructor(position: LatLng, kind: PinKind) {
+      super()
+      this.position = position
+      this.element = document.createElement('div')
+      this.element.className = `map-pin map-pin--${kind}`
+      this.element.title = kind === 'guess' ? 'あなたの回答' : '正解'
+    }
+
+    override onAdd(): void {
+      this.getPanes()?.overlayLayer.append(this.element)
+    }
+
+    override draw(): void {
+      const point = this.getProjection()?.fromLatLngToDivPixel(this.position)
+      if (!point) return
+      this.element.style.left = `${point.x}px`
+      this.element.style.top = `${point.y}px`
+    }
+
+    override onRemove(): void {
+      this.element.remove()
+    }
+
+    moveTo(position: LatLng): void {
+      this.position = position
+      this.draw()
+    }
+  }
+}
+
+/**
+ * Google Maps Platform（Maps JavaScript API）を使う MapProvider。
+ *
+ * 費用の約束（provider.ts）のとおり、地図とパノラマは mount で1回ずつだけ作り、
+ * ラウンドが変わってもパノラマの中身（setPano）を差し替えるだけにする。
+ * パノラマ ID は表示に使うだけで、保存しない。
+ */
+export class GoogleMapProvider implements MapProvider {
+  private readonly bounds: Bounds
+  private readonly load: () => Promise<GoogleLibraries>
+  private readonly searchRadiusMeters: number
+  private readonly statusTimeoutMs: number
+  private readonly listeners = new Set<(guess: LatLng) => void>()
+  private readonly handles: google.maps.MapsEventListener[] = []
+
+  private libs: GoogleLibraries | null = null
+  private map: google.maps.Map | null = null
+  private panorama: google.maps.StreetViewPanorama | null = null
+  private service: google.maps.StreetViewService | null = null
+  private Pin: (new (position: LatLng, kind: PinKind) => Pin) | null = null
+  private guessPin: Pin | null = null
+  private answerPin: Pin | null = null
+  private line: google.maps.Polyline | null = null
+  private locked = false
+  private targets: { panorama: HTMLElement; map: HTMLElement } | null = null
+
+  constructor(options: GoogleMapProviderOptions) {
+    this.bounds = options.bounds
+    this.load = options.load ?? loadMapsLibraries
+    this.searchRadiusMeters = options.searchRadiusMeters ?? 50
+    this.statusTimeoutMs = options.statusTimeoutMs ?? 8_000
+  }
+
+  async mount(targets: { panorama: HTMLElement; map: HTMLElement }): Promise<void> {
+    if (this.map) throw new Error('地図はもう作ってあります。1ゲームで mount は1回だけです')
+    const libs = await this.load()
+    this.libs = libs
+    this.targets = targets
+    this.Pin = definePin(libs.maps)
+    this.map = new libs.maps.Map(targets.map, MAP_OPTIONS)
+    this.map.fitBounds(this.bounds, 0)
+    this.panorama = new libs.streetView.StreetViewPanorama(targets.panorama, PANORAMA_OPTIONS)
+    this.service = new libs.streetView.StreetViewService()
+    this.handles.push(this.map.addListener('click', (event: google.maps.MapMouseEvent) => this.handleClick(event)))
+  }
+
+  async showPanorama(spot: Spot): Promise<LatLng> {
+    const { libs, panorama, service } = this.requireMounted()
+    // 近くに屋外のパノラマがなければ reject される（GameSession が次の地点に切り替える）
+    const { data } = await service.getPanorama({
+      location: { lat: spot.lat, lng: spot.lng },
+      radius: this.searchRadiusMeters,
+      sources: [libs.streetView.StreetViewSource.OUTDOOR],
+      preference: libs.streetView.StreetViewPreference.NEAREST,
+    })
+    const pano = data.location?.pano
+    const found = data.location?.latLng
+    if (!pano || !found) throw new Error(`パノラマが見つかりません: ${spot.id}`)
+
+    await this.waitForStatus(panorama, () => {
+      panorama.setPano(pano)
+      panorama.setPov({ heading: spot.heading ?? 0, pitch: spot.pitch ?? 0 })
+      panorama.setZoom(0)
+      panorama.setVisible(true)
+    })
+    if (panorama.getStatus() !== libs.streetView.StreetViewStatus.OK) {
+      throw new Error(`パノラマを表示できません: ${spot.id}（${panorama.getStatus()}）`)
+    }
+    // 採点の正解は、実際に表示したパノラマの位置にする（指定した座標とは少しずれることがある）
+    const shown = panorama.getPosition() ?? found
+    return { lat: shown.lat(), lng: shown.lng() }
+  }
+
+  onGuess(listener: (guess: LatLng) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  showResult(answer: LatLng, guess: LatLng): void {
+    const { libs, map } = this.requireMounted()
+    this.locked = true
+    this.answerPin = new this.Pin!(answer, 'answer')
+    this.answerPin.setMap(map)
+    this.line = new libs.maps.Polyline({
+      map,
+      path: [answer, guess],
+      clickable: false,
+      strokeOpacity: 0,
+      // 点線にする（Polyline に点線の指定はないので、短い線を繰り返す）
+      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.9, strokeWeight: 2, scale: 3 }, offset: '0', repeat: '12px' }],
+    })
+    if (haversineDistanceMeters(answer, guess) < CLOSE_RESULT_METERS) {
+      map.setCenter(answer)
+      map.setZoom(CLOSE_RESULT_ZOOM)
+    } else {
+      map.fitBounds(
+        {
+          north: Math.max(answer.lat, guess.lat),
+          south: Math.min(answer.lat, guess.lat),
+          east: Math.max(answer.lng, guess.lng),
+          west: Math.min(answer.lng, guess.lng),
+        },
+        RESULT_PADDING_PX,
+      )
+    }
+  }
+
+  clearRound(): void {
+    this.removeRoundMarks()
+    this.locked = false
+    this.map?.fitBounds(this.bounds, 0)
+  }
+
+  destroy(): void {
+    this.listeners.clear()
+    for (const handle of this.handles.splice(0)) handle.remove()
+    this.removeRoundMarks()
+    this.panorama?.setVisible(false)
+    this.targets?.panorama.replaceChildren()
+    this.targets?.map.replaceChildren()
+    this.targets = null
+    this.map = null
+    this.panorama = null
+    this.service = null
+    this.libs = null
+  }
+
+  private handleClick(event: google.maps.MapMouseEvent): void {
+    if (this.locked || !this.map || !event.latLng) return
+    const guess = { lat: event.latLng.lat(), lng: event.latLng.lng() }
+    if (this.guessPin) {
+      this.guessPin.moveTo(guess)
+    } else {
+      this.guessPin = new this.Pin!(guess, 'guess')
+      this.guessPin.setMap(this.map)
+    }
+    for (const listener of this.listeners) listener(guess)
+  }
+
+  private removeRoundMarks(): void {
+    this.guessPin?.setMap(null)
+    this.answerPin?.setMap(null)
+    this.line?.setMap(null)
+    this.guessPin = null
+    this.answerPin = null
+    this.line = null
+  }
+
+  /** change を実行し、パノラマの状態が決まる（status_changed）まで待つ。決まらなければ打ち切る */
+  private waitForStatus(panorama: google.maps.StreetViewPanorama, change: () => void): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        handle.remove()
+        reject(new Error(`パノラマが ${this.statusTimeoutMs / 1000} 秒以内に表示されませんでした`))
+      }, this.statusTimeoutMs)
+      const handle = panorama.addListener('status_changed', () => {
+        clearTimeout(timer)
+        handle.remove()
+        resolve()
+      })
+      change()
+    })
+  }
+
+  private requireMounted() {
+    if (!this.libs || !this.map || !this.panorama || !this.service || !this.Pin) {
+      throw new Error('先に mount を呼んでください')
+    }
+    return { libs: this.libs, map: this.map, panorama: this.panorama, service: this.service }
+  }
+}

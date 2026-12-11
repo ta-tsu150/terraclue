@@ -1,5 +1,5 @@
 import type { Spot } from '../game/spots'
-import type { Bounds } from './demoProvider'
+import type { Bounds } from '../game/geo'
 
 /**
  * デモ用の範囲。東京駅の周り（南北・東西とも約4km）。

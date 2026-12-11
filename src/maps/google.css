@@ -1,0 +1,20 @@
+/* GoogleMapProvider が地図の上に描くピン */
+
+.map-pin {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.45);
+  pointer-events: none;
+}
+
+.map-pin--guess {
+  background: #2563eb;
+}
+
+.map-pin--answer {
+  background: #dc2626;
+}

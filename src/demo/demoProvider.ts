@@ -1,15 +1,7 @@
-import type { LatLng } from '../game/geo'
+import type { Bounds, LatLng } from '../game/geo'
 import type { MapProvider } from '../game/provider'
 import type { Spot } from '../game/spots'
 import './demo.css'
-
-/** デモ用の地図が表す範囲 */
-export interface Bounds {
-  north: number
-  south: number
-  east: number
-  west: number
-}
 
 /** 地図の要素の中でクリックした位置（左上が 0、右下が 1 の割合）を緯度経度に直す */
 export function ratioToLatLng(xRatio: number, yRatio: number, bounds: Bounds): LatLng {

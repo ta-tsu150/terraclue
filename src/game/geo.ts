@@ -3,6 +3,14 @@ export interface LatLng {
   lng: number
 }
 
+/** 出題地域の範囲（回答用の地図を最初に映す範囲） */
+export interface Bounds {
+  north: number
+  south: number
+  east: number
+  west: number
+}
+
 const EARTH_RADIUS_METERS = 6_371_000
 
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180
