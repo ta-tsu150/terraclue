@@ -83,24 +83,26 @@ async function createPanorama(): Promise<void> {
 }
 
 const STATUS_TIMEOUT_MS = 5000
-const BURST_INTERVAL_MS = 2000
 
 /**
  * 新しいパノラマを count 回、2秒ごとに作る。1回ごとに状態が決まるまで待つ。
  * - 21回：「1分あたり1人20回」の上限を超える回数
  * - 151回：日次上限（Map loads per day = 150）を超える回数。無料トライアル中は日次上限を 3 に下げられないため
+ *
+ * 2秒ごとだと1分に約28回になり、「1分あたり1人20回」の上限で一部が拒否される（拒否された分は使用量に数えられない）。
+ * 日次上限だけを見るときは、指定した回数を4秒ごと（1分に15回）に作る。
  */
-async function burstPanoramas(count: number): Promise<void> {
-  log(`${count}回のパノラマ作成を始める（${BURST_INTERVAL_MS / 1000}秒ごと）`)
+async function burstPanoramas(count: number, intervalMs = 2000): Promise<void> {
+  log(`${count}回のパノラマ作成を始める（${intervalMs / 1000}秒ごと）`)
   const startedAt = performance.now()
   for (let i = 0; i < count; i += 1) {
     const stepStartedAt = performance.now()
     await createPanorama()
-    const rest = BURST_INTERVAL_MS - (performance.now() - stepStartedAt)
+    const rest = intervalMs - (performance.now() - stepStartedAt)
     if (rest > 0) await sleep(rest)
   }
   const seconds = ((performance.now() - startedAt) / 1000).toFixed(1)
-  log(`${count}回の作成が終わった（${seconds}秒）。最後の1回が表示されず、クォータのエラーが出ていれば合格`)
+  log(`${count}回の作成が終わった（${seconds}秒）。数分後に、割り当ての使用量と指標のエラー（4xx）を確認する`)
 }
 
 async function replayOneGame(): Promise<void> {
@@ -136,4 +138,9 @@ function bind(selector: string, action: () => Promise<void>): void {
 bind('#new-panorama', createPanorama)
 bind('#burst', () => burstPanoramas(21))
 bind('#burst-daily', () => burstPanoramas(151))
+bind('#burst-slow', () => {
+  const count = Number(document.querySelector<HTMLInputElement>('#slow-count')!.value)
+  if (!Number.isInteger(count) || count < 1) return Promise.reject(new Error('回数は1以上の整数で入れる'))
+  return burstPanoramas(count, 4000)
+})
 bind('#one-game', replayOneGame)
