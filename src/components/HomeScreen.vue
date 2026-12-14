@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { formatScore } from '../game/format'
 import { MAX_ROUND_SCORE } from '../game/scoring'
+import BrandMark from './BrandMark.vue'
+import TopoBackdrop from './TopoBackdrop.vue'
 
 const props = defineProps<{
   regionName: string
@@ -16,105 +18,220 @@ const emit = defineEmits<{ start: [] }>()
 
 <template>
   <main class="home">
-    <h1 class="home__title">
-      TerraClue
-    </h1>
-    <p class="home__lead">
-      風景を見て、その場所を地図で当てるゲーム。
-    </p>
-    <dl class="home__rules">
-      <div>
-        <dt>地域</dt>
-        <dd>{{ props.regionName }}</dd>
+    <TopoBackdrop />
+    <div class="home__inner">
+      <div class="home__brand">
+        <BrandMark :size="44" />
+        <h1 class="home__title">
+          TerraClue
+        </h1>
       </div>
-      <div>
-        <dt>ラウンド</dt>
-        <dd>{{ props.rounds }}回（最大 {{ formatScore(MAX_ROUND_SCORE * props.rounds) }}点）</dd>
-      </div>
-    </dl>
-    <p
-      v-if="props.isDemo"
-      class="home__notice"
-    >
-      いまはデモ表示です。風景の代わりに色の板が出ます。地図の方眼のどこかが正解です。
-    </p>
-    <p
-      v-if="props.playsLeft === 0"
-      class="home__notice"
-      role="status"
-    >
-      今日の分（1日 {{ props.dailyLimit }} ゲーム）は遊び終わりました。<br>
-      日本時間の 17:00（夏の間は 16:00）を過ぎると、また遊べます。
-    </p>
-    <p
-      v-else-if="props.playsLeft !== null"
-      class="home__plays"
-    >
-      今日はあと {{ props.playsLeft }} ゲーム遊べます
-    </p>
-    <button
-      class="button button--primary"
-      type="button"
-      :disabled="props.playsLeft === 0"
-      @click="emit('start')"
-    >
-      はじめる
-    </button>
+      <p class="home__lead">
+        風景を見て、その場所を地図で当てる。<br>
+        地元の土地勘、ためしてみよう。
+      </p>
+
+      <p class="home__region">
+        <svg
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <path
+            d="M12 22s-7-7.6-7-13a7 7 0 0 1 14 0c0 5.4-7 13-7 13Zm0-10a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"
+            fill="currentColor"
+          />
+        </svg>
+        <span class="sr-only">地域</span>
+        {{ props.regionName }}
+      </p>
+
+      <dl class="home__rules">
+        <div>
+          <dt>ラウンド</dt>
+          <dd>{{ props.rounds }}回</dd>
+        </div>
+        <div>
+          <dt>満点</dt>
+          <dd>{{ formatScore(MAX_ROUND_SCORE * props.rounds) }}点</dd>
+        </div>
+        <div>
+          <dt>近いほど</dt>
+          <dd>高得点</dd>
+        </div>
+      </dl>
+
+      <p
+        v-if="props.isDemo"
+        class="home__notice"
+      >
+        いまはデモ表示です。風景の代わりに色の板が出ます。地図の方眼のどこかが正解です。
+      </p>
+      <p
+        v-if="props.playsLeft === 0"
+        class="home__notice"
+        role="status"
+      >
+        今日の分（1日 {{ props.dailyLimit }} ゲーム）は遊び終わりました。<br>
+        日本時間の 17:00（夏の間は 16:00）を過ぎると、また遊べます。
+      </p>
+
+      <button
+        class="button button--primary button--large"
+        type="button"
+        :disabled="props.playsLeft === 0"
+        @click="emit('start')"
+      >
+        はじめる
+      </button>
+      <p
+        v-if="props.playsLeft !== null && props.playsLeft > 0"
+        class="home__plays"
+      >
+        今日はあと {{ props.playsLeft }} ゲーム遊べます
+      </p>
+    </div>
   </main>
 </template>
 
 <style scoped>
 .home {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+.home__inner {
+  position: relative;
   display: grid;
   justify-items: center;
   gap: 1.25rem;
-  max-width: 32rem;
-  margin: 0 auto;
-  padding: 4rem 1.5rem;
+  width: min(100%, 30rem);
+  padding: 3rem 1.5rem;
+  box-sizing: border-box;
   text-align: center;
+}
+
+/* 中身を順に下から出す */
+.home__inner > * {
+  animation: home-rise 0.6s var(--ease-out) both;
+}
+
+.home__inner > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+
+.home__inner > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+
+.home__inner > :nth-child(4) {
+  animation-delay: 0.18s;
+}
+
+.home__inner > :nth-child(n + 5) {
+  animation-delay: 0.24s;
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.home__brand {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.home__brand :deep(.brand-mark) {
+  animation: home-bob 3.5s ease-in-out infinite;
+}
+
+@keyframes home-bob {
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
 .home__title {
   margin: 0;
-  font-size: 2.75rem;
-  letter-spacing: -0.02em;
+  font-size: clamp(2.6rem, 11vw, 3.4rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
 }
 
 .home__lead {
   margin: 0;
+  color: var(--text);
+}
+
+.home__region {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-h);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.home__region svg {
+  color: var(--accent);
 }
 
 .home__rules {
   display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.5rem;
+  width: 100%;
   margin: 0;
 }
 
 .home__rules div {
-  display: flex;
-  gap: 1rem;
-  justify-content: center;
+  padding: 0.7rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  backdrop-filter: blur(4px);
 }
 
 .home__rules dt {
-  color: var(--text);
+  font-size: 0.75rem;
 }
 
 .home__rules dd {
   margin: 0;
   color: var(--text-h);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .home__plays {
-  margin: 0;
-  font-size: 0.9rem;
+  margin: -0.5rem 0 0;
+  font-size: 0.85rem;
 }
 
 .home__notice {
   margin: 0;
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   font-size: 0.9rem;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
 }
 </style>

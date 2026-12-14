@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted, useTemplateRef } from 'vue'
+import { computed, onMounted, useTemplateRef } from 'vue'
 import type { GamePhase } from '../composables/useGame'
+import { useCountUp } from '../composables/useCountUp'
 import { formatDistance, formatScore } from '../game/format'
+import { MAX_ROUND_SCORE } from '../game/scoring'
 import type { RoundResult } from '../game/session'
+import BrandMark from './BrandMark.vue'
 
 const props = defineProps<{
   phase: GamePhase
@@ -28,19 +31,76 @@ const mapEl = useTemplateRef<HTMLElement>('map')
 onMounted(() => {
   if (panoramaEl.value && mapEl.value) emit('ready', { panorama: panoramaEl.value, map: mapEl.value })
 })
+
+/** 読み込み中は、これから始まるラウンドの番号を出す */
+const upcomingRound = computed(() => (props.phase === 'loading' ? props.roundNumber + 1 : props.roundNumber))
+const roundScore = computed(() => (props.phase === 'roundResult' ? (props.lastResult?.score ?? 0) : 0))
+const shownScore = useCountUp(roundScore)
+const shownTotal = useCountUp(computed(() => props.totalScore), 500)
+
+const verdict = computed(() => {
+  const score = props.lastResult?.score ?? 0
+  if (score >= MAX_ROUND_SCORE * 0.9) return 'ピタリ！'
+  if (score >= MAX_ROUND_SCORE * 0.6) return 'おしい！'
+  if (score >= MAX_ROUND_SCORE * 0.25) return 'まずまず'
+  return '遠かった…'
+})
 </script>
 
 <template>
-  <main class="game">
-    <!-- 地図サービスの帰属表示を隠さないよう、パノラマと地図の上には何も重ねない -->
-    <div
-      ref="panorama"
-      class="game__panorama"
-    />
+  <main
+    class="game"
+    :class="`game--${props.phase}`"
+  >
+    <div class="game__stage">
+      <!--
+        読み込み中の動きは、パノラマの「下」に置く。パノラマは読み込み中だけ透明にして、表示できたら不透明に戻す。
+        地図サービスの帰属表示を隠さないよう、パノラマと地図の「上」には何も重ねない。
+      -->
+      <div
+        class="game__loader"
+        aria-hidden="true"
+      >
+        <div class="game__loader-pin">
+          <BrandMark :size="40" />
+        </div>
+        <span class="game__loader-ring" />
+        <span class="game__loader-ring game__loader-ring--late" />
+        <p class="game__loader-round">
+          ROUND <strong>{{ upcomingRound }}</strong> / {{ props.rounds }}
+        </p>
+        <p class="game__loader-text">
+          風景を探しています
+        </p>
+      </div>
+      <div
+        ref="panorama"
+        class="game__panorama"
+      />
+    </div>
     <aside class="game__side">
       <header class="game__status">
-        <span>ラウンド {{ props.roundNumber }} / {{ props.rounds }}</span>
-        <span>合計 {{ formatScore(props.totalScore) }}点</span>
+        <span class="game__round">
+          ラウンド {{ props.roundNumber }} / {{ props.rounds }}
+          <span
+            class="game__dots"
+            aria-hidden="true"
+          >
+            <span
+              v-for="n in props.rounds"
+              :key="n"
+              class="game__dot"
+              :class="{
+                'game__dot--done': n < props.roundNumber || (n === props.roundNumber && props.phase === 'roundResult'),
+                'game__dot--now': n === upcomingRound && props.phase !== 'roundResult',
+              }"
+            />
+          </span>
+        </span>
+        <span>
+          <span class="sr-only">合計 {{ formatScore(props.totalScore) }}点</span>
+          <span aria-hidden="true">合計 <strong class="game__total">{{ formatScore(shownTotal) }}</strong>点</span>
+        </span>
       </header>
       <div
         ref="map"
@@ -51,9 +111,21 @@ onMounted(() => {
         aria-live="polite"
       >
         <template v-if="props.phase === 'roundResult' && props.lastResult">
-          <p class="game__score">
-            {{ formatScore(props.lastResult.score) }}点
-          </p>
+          <div class="game__result">
+            <p class="game__verdict">
+              {{ verdict }}
+            </p>
+            <p class="game__score">
+              <span class="sr-only">{{ formatScore(props.lastResult.score) }}点</span>
+              <span aria-hidden="true">{{ formatScore(shownScore) }}<small>点</small></span>
+            </p>
+          </div>
+          <div
+            class="game__bar"
+            aria-hidden="true"
+          >
+            <span :style="{ transform: `scaleX(${props.lastResult.score / MAX_ROUND_SCORE})` }" />
+          </div>
           <p class="game__distance">
             正解まで {{ formatDistance(props.lastResult.distanceMeters) }}
           </p>
@@ -67,6 +139,11 @@ onMounted(() => {
         </template>
         <template v-else>
           <p class="game__hint">
+            <span
+              v-if="props.phase === 'loading'"
+              class="game__spinner"
+              aria-hidden="true"
+            />
             {{ props.phase === 'loading' ? '読み込み中…' : props.hasGuess ? 'この場所でよければ回答する' : '地図をクリックしてピンを置く' }}
           </p>
           <button
@@ -95,26 +172,154 @@ onMounted(() => {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 22rem;
   height: 100dvh;
+  background: var(--bg);
+}
+
+/* ---------- 風景 ---------- */
+
+.game__stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 45%, #22342d 0%, #111a17 70%);
 }
 
 .game__panorama {
-  min-height: 0;
-  background: #222;
+  position: absolute;
+  inset: 0;
+  transition: opacity 0.5s var(--ease-out);
 }
+
+/* 読み込み中は風景を透明にして、下の動きを見せる */
+.game--loading .game__panorama {
+  opacity: 0;
+  transition-duration: 0.25s;
+}
+
+.game__loader {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  color: #e9efe9;
+  --accent-text: #fff;
+}
+
+.game__loader-pin {
+  animation: loader-hop 1.1s var(--ease-out) infinite;
+}
+
+.game__loader-ring {
+  position: absolute;
+  top: calc(50% - 1.7rem);
+  left: calc(50% - 22px);
+  width: 44px;
+  height: 14px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  opacity: 0;
+  animation: loader-ring 2.2s ease-out infinite;
+}
+
+.game__loader-ring--late {
+  animation-delay: 1.1s;
+}
+
+.game__loader-round {
+  margin: 1.25rem 0 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  opacity: 0.8;
+}
+
+.game__loader-round strong {
+  font-size: 2rem;
+  letter-spacing: 0;
+  opacity: 1;
+}
+
+.game__loader-text {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+@keyframes loader-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-14px);
+  }
+}
+
+@keyframes loader-ring {
+  from {
+    opacity: 0.8;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+
+/* ---------- 右（下）の欄 ---------- */
 
 .game__side {
   display: grid;
   grid-template-rows: auto minmax(12rem, 1fr) auto;
   min-height: 0;
   border-left: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .game__status {
   display: flex;
+  gap: 0.5rem;
+  align-items: center;
   justify-content: space-between;
   padding: 0.75rem 1rem;
   color: var(--text-h);
   font-variant-numeric: tabular-nums;
+}
+
+.game__round {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  font-weight: 600;
+}
+
+.game__dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.game__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border);
+  transition:
+    background-color 0.3s,
+    transform 0.3s var(--ease-spring);
+}
+
+.game__dot--done {
+  background: var(--forest);
+}
+
+.game__dot--now {
+  background: var(--accent);
+  transform: scale(1.35);
+}
+
+.game__total {
+  font-weight: 800;
 }
 
 .game__map {
@@ -125,21 +330,99 @@ onMounted(() => {
   display: grid;
   align-content: start;
   gap: 0.5rem;
-  /* 回答中と結果表示で高さが変わると地図が伸び縮みするので、結果表示に合わせて固定する */
-  min-height: 10.5rem;
+  /* 回答中と結果表示で高さが変わると地図が伸び縮みするので、結果表示（いちばん高い）に合わせて固定する */
+  min-height: 13.5rem;
   padding: 1rem;
   border-top: 1px solid var(--border);
+  box-sizing: border-box;
 }
 
 .game__panel p {
   margin: 0;
 }
 
+.game__panel .button--quiet {
+  padding-block: 0.35rem;
+}
+
+.game__hint {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.game__spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.game__result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  animation: result-pop 0.45s var(--ease-spring) both;
+}
+
+.game__verdict {
+  color: var(--accent);
+  font-weight: 800;
+}
+
 .game__score {
   color: var(--text-h);
-  font-size: 1.75rem;
-  font-weight: 600;
+  font-size: 1.9rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.game__score small {
+  margin-left: 0.15rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.game__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.game__bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--forest), var(--accent));
+  transform-origin: left;
+  animation: bar-grow 0.8s var(--ease-out) both;
+}
+
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes result-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.game__distance {
+  font-size: 0.9rem;
 }
 
 /* スマートフォン：上に風景、下に地図。回答ボタンまでスクロールせずに届くよう、全体を画面の高さに収める */
@@ -156,15 +439,16 @@ onMounted(() => {
 
   .game__status {
     padding: 0.5rem 0.75rem;
+    font-size: 0.9rem;
   }
 
   .game__panel {
-    min-height: 9rem;
+    min-height: 12.5rem;
     padding: 0.75rem;
   }
 
   .game__score {
-    font-size: 1.4rem;
+    font-size: 1.5rem;
   }
 }
 </style>

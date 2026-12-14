@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { FakeMapProvider } from './game/fakeProvider'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
@@ -164,6 +164,52 @@ describe('App', () => {
     providers[0]!.failWith(new Error('2回目'))
     await flushPromises()
     expect(wrapper.get('[role="alert"]').text()).not.toContain('2回目')
+  })
+
+  it('最初の演出のあとにホームが出る。クリックで飛ばせる', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(App, {
+        props: { createProvider: () => new FakeMapProvider(), spots, regionName: 'テスト地域', isDemo: false, showIntro: true },
+      })
+      expect(wrapper.find('.intro').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain('はじめる')
+
+      await wrapper.get('.intro').trigger('click')
+      expect(wrapper.text()).toContain('はじめる')
+      vi.advanceTimersByTime(1000)
+      await flushPromises()
+      expect(wrapper.find('.intro').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ラウンドの始めは、読み込みが早く終わっても決めた時間だけ待つ。待つ間にやめても進まない', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(App, {
+        props: { createProvider: () => new FakeMapProvider(), spots, regionName: 'テスト地域', isDemo: false, roundIntroMs: 900 },
+      })
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.game--loading').exists()).toBe(true)
+      await vi.advanceTimersByTimeAsync(899)
+      expect(wrapper.find('.game--loading').exists()).toBe(true)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(wrapper.find('.game--guessing').exists()).toBe(true)
+
+      // 2回目のゲームを始めて、待つ間にやめる
+      await button(wrapper, 'やめる').trigger('click')
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      await button(wrapper, 'やめる').trigger('click')
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.text()).toContain('はじめる')
+      expect(wrapper.find('.game').exists()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('途中でやめるとホームに戻る', async () => {

@@ -45,6 +45,22 @@ async function chooseProvider(): Promise<{
   }
 }
 
+/**
+ * 最初の演出は、そのタブで初めて開いたときだけ出す。動きを減らす設定の人には出さない。
+ * 記録は sessionStorage（タブを閉じると消える）。
+ */
+function shouldShowIntro(): boolean {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
+  try {
+    if (sessionStorage.getItem('terraclue:intro-seen')) return false
+    sessionStorage.setItem('terraclue:intro-seen', '1')
+  } catch {
+    // 保存できなくても、演出は出してよい
+  }
+  return true
+}
+
 void chooseProvider().then((provider) => {
-  createApp(App, { ...provider, spots: DEMO_SPOTS }).mount('#app')
+  // 各ラウンドの始めに「ROUND 2 / 5」を少し見せて、切り替わりの間をつくる
+  createApp(App, { ...provider, spots: DEMO_SPOTS, showIntro: shouldShowIntro(), roundIntroMs: 900 }).mount('#app')
 })

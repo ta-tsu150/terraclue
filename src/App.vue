@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
+import BrandMark from './components/BrandMark.vue'
 import FinalScreen from './components/FinalScreen.vue'
 import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
+import IntroOverlay from './components/IntroOverlay.vue'
 import { useGame } from './composables/useGame'
 import type { PlayLimit } from './game/playLimit'
 import type { MapProvider } from './game/provider'
@@ -18,62 +20,84 @@ const props = defineProps<{
   options?: GameOptions
   /** 1日に遊べるゲーム数の上限。課金のないデモ版では渡さない */
   playLimit?: PlayLimit | null
+  /** 最初の演出を出すか（main.ts が決める） */
+  showIntro?: boolean
+  /** 各ラウンドの読み込み画面を、少なくとも見せる時間（ms） */
+  roundIntroMs?: number
 }>()
 
+// 演出の幕が上がり始めたら画面を出す（ホームの動きが、幕の下から見えるように）
+const introVisible = ref(props.showIntro ?? false)
+const screensVisible = ref(!introVisible.value)
+
 // props は起動時に main.ts から1回だけ渡され、途中で変わらない
-const game = useGame(props.createProvider, props.spots, props.options, props.playLimit ?? null)
+const game = useGame(props.createProvider, props.spots, props.options, {
+  playLimit: props.playLimit,
+  roundIntroMs: props.roundIntroMs,
+})
 const { phase, playsLeft, roundNumber, hasGuess, lastResult, totalScore, isLastRound, results, errorMessage } = game
 
 onBeforeUnmount(() => game.dispose())
 </script>
 
 <template>
-  <HomeScreen
-    v-if="phase === 'home'"
-    :region-name="props.regionName"
-    :rounds="game.rounds"
-    :is-demo="props.isDemo"
-    :plays-left="playsLeft"
-    :daily-limit="game.dailyLimit"
-    @start="game.requestStart"
+  <IntroOverlay
+    v-if="introVisible"
+    @reveal="screensVisible = true"
+    @done="introVisible = false"
   />
-  <GameScreen
-    v-else-if="phase === 'loading' || phase === 'guessing' || phase === 'roundResult'"
-    :phase="phase"
-    :round-number="roundNumber"
-    :rounds="game.rounds"
-    :has-guess="hasGuess"
-    :last-result="lastResult"
-    :total-score="totalScore"
-    :is-last-round="isLastRound"
-    @ready="game.begin"
-    @confirm="game.confirm"
-    @next="game.next"
-    @quit="game.backHome"
-  />
-  <FinalScreen
-    v-else-if="phase === 'final'"
-    :results="results"
-    :rounds="game.rounds"
-    :total-score="totalScore"
-    @replay="game.requestStart"
-    @home="game.backHome"
-  />
-  <main
-    v-else
-    class="error"
-    role="alert"
+  <Transition
+    name="screen"
+    mode="out-in"
   >
-    <h1>うまく始められませんでした</h1>
-    <p>{{ errorMessage }}</p>
-    <button
-      class="button button--primary"
-      type="button"
-      @click="game.backHome"
+    <HomeScreen
+      v-if="screensVisible && phase === 'home'"
+      :region-name="props.regionName"
+      :rounds="game.rounds"
+      :is-demo="props.isDemo"
+      :plays-left="playsLeft"
+      :daily-limit="game.dailyLimit"
+      @start="game.requestStart"
+    />
+    <GameScreen
+      v-else-if="phase === 'loading' || phase === 'guessing' || phase === 'roundResult'"
+      :phase="phase"
+      :round-number="roundNumber"
+      :rounds="game.rounds"
+      :has-guess="hasGuess"
+      :last-result="lastResult"
+      :total-score="totalScore"
+      :is-last-round="isLastRound"
+      @ready="game.begin"
+      @confirm="game.confirm"
+      @next="game.next"
+      @quit="game.backHome"
+    />
+    <FinalScreen
+      v-else-if="phase === 'final'"
+      :results="results"
+      :rounds="game.rounds"
+      :total-score="totalScore"
+      @replay="game.requestStart"
+      @home="game.backHome"
+    />
+    <main
+      v-else-if="phase === 'error'"
+      class="error"
+      role="alert"
     >
-      ホームへ
-    </button>
-  </main>
+      <BrandMark :size="40" />
+      <h1>うまく始められませんでした</h1>
+      <p>{{ errorMessage }}</p>
+      <button
+        class="button button--primary"
+        type="button"
+        @click="game.backHome"
+      >
+        ホームへ
+      </button>
+    </main>
+  </Transition>
 </template>
 
 <style scoped>
@@ -81,9 +105,19 @@ onBeforeUnmount(() => game.dispose())
   display: grid;
   justify-items: center;
   gap: 1rem;
-  max-width: 32rem;
+  max-width: 30rem;
   margin: 0 auto;
-  padding: 4rem 1.5rem;
+  padding: 5rem 1.5rem;
   text-align: center;
+}
+
+.error h1,
+.error p {
+  margin: 0;
+}
+
+.error :deep(.brand-mark) {
+  filter: grayscale(0.6);
+  transform: rotate(-12deg);
 }
 </style>

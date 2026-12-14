@@ -16,13 +16,21 @@ export type GamePhase = 'home' | 'loading' | 'guessing' | 'roundResult' | 'final
  * 新しいゲームを始めるたびに provider も作り直すので、Google 版では1ゲームにつき地図1回・パノラマ1回の課金になる。
  *
  * playLimit を渡すと、1日に遊べるゲーム数を数える（地図を作る begin のときに1ゲームと数える）。
+ * roundIntroMs を渡すと、各ラウンドの読み込み画面（「ROUND 2 / 5」）を少なくともその時間は見せる。
  */
+export interface GameExtras {
+  playLimit?: PlayLimit | null
+  roundIntroMs?: number
+}
+
 export function useGame(
   createProvider: () => MapProvider,
   spots: readonly Spot[],
   options: GameOptions = {},
-  playLimit: PlayLimit | null = null,
+  extras: GameExtras = {},
 ) {
+  const playLimit = extras.playLimit ?? null
+  const roundIntroMs = extras.roundIntroMs ?? 0
   const phase = ref<GamePhase>('home')
   const roundNumber = ref(0)
   const hasGuess = ref(false)
@@ -129,10 +137,16 @@ export function useGame(
   }
 
   async function startRound(): Promise<void> {
-    if (!session) return
+    const current = session
+    if (!current) return
     hasGuess.value = false
-    await session.startRound()
-    roundNumber.value = session.roundNumber
+    const startedAt = Date.now()
+    await current.startRound()
+    const rest = roundIntroMs - (Date.now() - startedAt)
+    if (rest > 0) await new Promise((resolve) => setTimeout(resolve, rest))
+    // 待つ間にやめた・別のゲームを始めたときは、何もしない
+    if (session !== current) return
+    roundNumber.value = current.roundNumber
     phase.value = 'guessing'
   }
 
