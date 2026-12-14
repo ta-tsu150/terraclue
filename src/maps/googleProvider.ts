@@ -1,4 +1,12 @@
-import { haversineDistanceMeters, type Bounds, type LatLng } from '../game/geo'
+import {
+  haversineDistanceMeters,
+  initialBearingDegrees,
+  isInsideArea,
+  padBounds,
+  signedRingArea,
+  type Bounds,
+  type LatLng,
+} from '../game/geo'
 import type { MapProvider } from '../game/provider'
 import type { Spot } from '../game/spots'
 import { subscribeAuthFailure } from './authFailure'
@@ -13,6 +21,11 @@ export interface GoogleLibraries {
 export interface GoogleMapProviderOptions {
   /** 出題地域の範囲。回答用の地図は、ラウンドの始めにこの範囲を映す */
   bounds: Bounds
+  /**
+   * 出題地域の形（市区町村の境界など）。渡すと、地図でこの外をグレーにし、外には回答できなくする。
+   * 省略すると、範囲（bounds）の外も含めてどこにでも回答できる。
+   */
+  area?: readonly (readonly LatLng[])[]
   /** Maps JavaScript API の読み込み。テストではフェイクを渡す */
   load?: () => Promise<GoogleLibraries>
   /** 地点の座標から、この半径（m）の中で一番近い屋外のパノラマを探す */
@@ -52,6 +65,48 @@ export const MAP_OPTIONS: google.maps.MapOptions = {
   fullscreenControl: false,
   clickableIcons: false,
   gestureHandling: 'greedy',
+}
+
+/**
+ * 向きを決めていない地点では、パノラマの位置から地点（駅や神社など）の方を向ける。
+ * 近すぎると方位がでたらめになるので、そのときは北を向ける。
+ */
+const FACE_SPOT_MIN_METERS = 10
+
+function headingToward(from: LatLng, spot: LatLng): number {
+  return haversineDistanceMeters(from, spot) < FACE_SPOT_MIN_METERS ? 0 : Math.round(initialBearingDegrees(from, spot))
+}
+
+/** 出題範囲の外の見せ方。外を薄いグレーで覆い、境界を差し色の線で描く */
+const OUTSIDE_STYLE: google.maps.PolygonOptions = {
+  clickable: false,
+  fillColor: '#4a4a4a',
+  fillOpacity: 0.38,
+  strokeColor: '#e0562a',
+  strokeOpacity: 0.9,
+  strokeWeight: 2,
+}
+
+/** 地図を動かせる範囲は、出題範囲から幅・高さの3割まで（結果で正解と回答を映すのに少し余裕を持たせる） */
+const PAN_MARGIN_RATIO = 0.3
+/** 外を覆う四角形の広さ。動かせる範囲より十分広くする */
+const OUTSIDE_MARGIN_RATIO = 3
+
+/**
+ * 外側を覆う多角形の輪。大きな四角形から、出題地域の形をくり抜く。
+ * くり抜くには輪の向きを外側と逆にする必要があるので、向きをそろえる。
+ */
+export function outsidePaths(bounds: Bounds, area: readonly (readonly LatLng[])[]): LatLng[][] {
+  const big = padBounds(bounds, OUTSIDE_MARGIN_RATIO)
+  const outer: LatLng[] = [
+    { lat: big.north, lng: big.west },
+    { lat: big.north, lng: big.east },
+    { lat: big.south, lng: big.east },
+    { lat: big.south, lng: big.west },
+  ]
+  const outerSign = Math.sign(signedRingArea(outer))
+  const holes = area.map((ring) => (Math.sign(signedRingArea(ring)) === outerSign ? [...ring].reverse() : [...ring]))
+  return [outer, ...holes]
 }
 
 /** 正解と回答が近すぎるとき、地図を寄せすぎないための大きさ */
@@ -115,6 +170,8 @@ function definePin(maps: google.maps.MapsLibrary): new (position: LatLng, kind: 
  */
 export class GoogleMapProvider implements MapProvider {
   private readonly bounds: Bounds
+  private readonly area: readonly (readonly LatLng[])[] | null
+  private outside: google.maps.Polygon | null = null
   private readonly load: () => Promise<GoogleLibraries>
   private readonly searchRadiusMeters: number
   private readonly statusTimeoutMs: number
@@ -138,6 +195,7 @@ export class GoogleMapProvider implements MapProvider {
 
   constructor(options: GoogleMapProviderOptions) {
     this.bounds = options.bounds
+    this.area = options.area ?? null
     this.load = options.load ?? loadMapsLibraries
     this.searchRadiusMeters = options.searchRadiusMeters ?? 50
     this.statusTimeoutMs = options.statusTimeoutMs ?? 8_000
@@ -155,8 +213,17 @@ export class GoogleMapProvider implements MapProvider {
     this.libs = libs
     this.targets = targets
     this.Pin = definePin(libs.maps)
-    this.map = new libs.maps.Map(targets.map, MAP_OPTIONS)
+    this.map = new libs.maps.Map(targets.map, {
+      ...MAP_OPTIONS,
+      // 出題範囲から大きく離れないようにする（縮小もここまで）
+      restriction: { latLngBounds: padBounds(this.bounds, PAN_MARGIN_RATIO), strictBounds: false },
+      // ズームを整数に限ると、縦長・横長の欄で範囲がかなり小さく映るので、小数のズームを許す
+      isFractionalZoomEnabled: true,
+    })
     this.map.fitBounds(this.bounds, 0)
+    if (this.area) {
+      this.outside = new libs.maps.Polygon({ ...OUTSIDE_STYLE, map: this.map, paths: outsidePaths(this.bounds, this.area) })
+    }
     this.panorama = new libs.streetView.StreetViewPanorama(targets.panorama, PANORAMA_OPTIONS)
     this.service = new libs.streetView.StreetViewService()
     this.handles.push(this.map.addListener('click', (event: google.maps.MapMouseEvent) => this.handleClick(event)))
@@ -164,20 +231,26 @@ export class GoogleMapProvider implements MapProvider {
 
   async showPanorama(spot: Spot): Promise<LatLng> {
     const { libs, panorama, service } = this.requireMounted()
-    // 近くに屋外のパノラマがなければ reject される（GameSession が次の地点に切り替える）
+    // 近くに Google 公式の屋外パノラマがなければ reject される（GameSession が次の地点に切り替える）。
+    // 利用者が投稿した 360° 写真は、1枚だけで動けなかったり画質がまちまちだったりするので出さない（sources は積集合）
     const { data } = await service.getPanorama({
       location: { lat: spot.lat, lng: spot.lng },
       radius: this.searchRadiusMeters,
-      sources: [libs.streetView.StreetViewSource.OUTDOOR],
+      sources: [libs.streetView.StreetViewSource.GOOGLE, libs.streetView.StreetViewSource.OUTDOOR],
       preference: libs.streetView.StreetViewPreference.NEAREST,
     })
     const pano = data.location?.pano
     const found = data.location?.latLng
     if (!pano || !found) throw new Error(`パノラマが見つかりません: ${spot.id}`)
+    // 見つかったパノラマが出題地域の外なら使わない（外には回答できないので、正解にできない）
+    if (this.area && !isInsideArea({ lat: found.lat(), lng: found.lng() }, this.area)) {
+      throw new Error(`パノラマが出題地域の外にあります: ${spot.id}`)
+    }
+    const heading = spot.heading ?? headingToward({ lat: found.lat(), lng: found.lng() }, spot)
 
     await this.waitForStatus(panorama, () => {
       panorama.setPano(pano)
-      panorama.setPov({ heading: spot.heading ?? 0, pitch: spot.pitch ?? 0 })
+      panorama.setPov({ heading, pitch: spot.pitch ?? 0 })
       panorama.setZoom(0)
       panorama.setVisible(true)
     })
@@ -242,6 +315,8 @@ export class GoogleMapProvider implements MapProvider {
     this.listeners.clear()
     for (const handle of this.handles.splice(0)) handle.remove()
     this.removeRoundMarks()
+    this.outside?.setMap(null)
+    this.outside = null
     this.panorama?.setVisible(false)
     this.targets?.panorama.replaceChildren()
     this.targets?.map.replaceChildren()
@@ -259,6 +334,8 @@ export class GoogleMapProvider implements MapProvider {
   private handleClick(event: google.maps.MapMouseEvent): void {
     if (this.locked || !this.map || !event.latLng) return
     const guess = { lat: event.latLng.lat(), lng: event.latLng.lng() }
+    // 出題範囲の外（グレーのところ）には回答できない
+    if (this.area && !isInsideArea(guess, this.area)) return
     if (this.guessPin) {
       this.guessPin.moveTo(guess)
     } else {

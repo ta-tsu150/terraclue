@@ -4,7 +4,8 @@ import type { LatLng } from '../game/geo'
 import { GameSession } from '../game/session'
 import type { Spot } from '../game/spots'
 import { createAuthFailureHub } from './authFailure'
-import { AUTH_FAILURE_MESSAGE, GoogleMapProvider, MAP_OPTIONS, PANORAMA_OPTIONS, type GoogleLibraries } from './googleProvider'
+import { signedRingArea } from '../game/geo'
+import { AUTH_FAILURE_MESSAGE, GoogleMapProvider, MAP_OPTIONS, outsidePaths, PANORAMA_OPTIONS, type GoogleLibraries } from './googleProvider'
 
 /**
  * Maps JavaScript API のフェイク。通信せず、作られたインスタンスと呼ばれた操作を記録する。
@@ -28,7 +29,7 @@ class FakeEvents {
 const latLng = (point: LatLng) => ({ lat: () => point.lat, lng: () => point.lng })
 
 function createFakeGoogle(panoramas: Record<string, { pano: string; position: LatLng }>) {
-  const created = { maps: [] as FakeMap[], panoramas: [] as FakePanorama[], polylines: [] as FakePolyline[], overlays: [] as FakeOverlay[] }
+  const created = { maps: [] as FakeMap[], panoramas: [] as FakePanorama[], polylines: [] as FakePolyline[], overlays: [] as FakeOverlay[], services: [] as FakeService[], polygons: [] as FakePolygon[] }
 
   class FakeMap extends FakeEvents {
     element: HTMLElement
@@ -73,7 +74,10 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
       this.position = entry?.position ?? null
       if (this.respond) queueMicrotask(() => this.trigger('status_changed'))
     }
-    setPov() {}
+    pov: { heading: number; pitch: number } | null = null
+    setPov(pov: { heading: number; pitch: number }) {
+      this.pov = pov
+    }
     setZoom() {}
     setVisible(visible: boolean) {
       this.visible = visible
@@ -88,6 +92,9 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
 
   class FakeService {
     requests: unknown[] = []
+    constructor() {
+      created.services.push(this)
+    }
     async getPanorama(request: { location: LatLng }) {
       this.requests.push(request)
       const key = `${request.location.lat},${request.location.lng}`
@@ -104,6 +111,19 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
       this.options = options
       this.map = options.map
       created.polylines.push(this)
+    }
+    setMap(map: unknown) {
+      this.map = map
+    }
+  }
+
+  class FakePolygon {
+    options: { paths: LatLng[][]; clickable: boolean }
+    map: unknown
+    constructor(options: { paths: LatLng[][]; clickable: boolean; map: unknown }) {
+      this.options = options
+      this.map = options.map
+      created.polygons.push(this)
     }
     setMap(map: unknown) {
       this.map = map
@@ -127,11 +147,11 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
   }
 
   const libs = {
-    maps: { Map: FakeMap, Polyline: FakePolyline, OverlayView: FakeOverlay },
+    maps: { Map: FakeMap, Polyline: FakePolyline, Polygon: FakePolygon, OverlayView: FakeOverlay },
     streetView: {
       StreetViewPanorama: FakePanorama,
       StreetViewService: FakeService,
-      StreetViewSource: { OUTDOOR: 'outdoor' },
+      StreetViewSource: { GOOGLE: 'google', OUTDOOR: 'outdoor' },
       StreetViewPreference: { NEAREST: 'nearest' },
       StreetViewStatus: { OK: 'OK' },
     },
@@ -206,13 +226,33 @@ describe('GoogleMapProvider', () => {
     const { created } = await setup()
     expect(created.panoramas[0]!.options).toBe(PANORAMA_OPTIONS)
     expect(PANORAMA_OPTIONS).toMatchObject({ addressControl: false, showRoadLabels: false, motionTracking: false })
-    expect(created.maps[0]!.options).toBe(MAP_OPTIONS)
+    expect(created.maps[0]!.options).toMatchObject(MAP_OPTIONS)
     expect(MAP_OPTIONS).toMatchObject({ streetViewControl: false, gestureHandling: 'greedy' })
   })
 
   it('実際に表示したパノラマの位置を正解として返す', async () => {
     const { provider } = await setup()
     await expect(provider.showPanorama(spot('a', 35.1, 136.1))).resolves.toEqual({ lat: 35.1001, lng: 136.1001 })
+  })
+
+  it('向きを決めていない地点では、パノラマの位置から地点の方を向く', async () => {
+    const { provider, created } = await setup()
+    // パノラマ p1 は地点の北東約14m にあるので、南西（約219度）を向く
+    await provider.showPanorama(spot('a', 35.1, 136.1))
+    expect(created.panoramas[0]!.pov!.heading).toBeGreaterThan(210)
+    expect(created.panoramas[0]!.pov!.heading).toBeLessThan(230)
+    // パノラマと地点がほぼ同じ位置なら北を向く。向きを決めてある地点はそれに従う
+    await provider.showPanorama(spot('b', 35.2, 136.2))
+    expect(created.panoramas[0]!.pov!.heading).toBe(0)
+    await provider.showPanorama({ ...spot('b', 35.2, 136.2), heading: 90 })
+    expect(created.panoramas[0]!.pov!.heading).toBe(90)
+  })
+
+  it('Google 公式の屋外パノラマだけを探す', async () => {
+    const { provider, created } = await setup()
+    await provider.showPanorama(spot('a', 35.1, 136.1))
+    // 利用者が投稿した 360° 写真は出さない（sources は積集合で評価される）
+    expect(created.services[0]!.requests[0]).toMatchObject({ sources: ['google', 'outdoor'] })
   })
 
   it('近くにパノラマがない地点は reject する', async () => {
@@ -297,6 +337,70 @@ describe('GoogleMapProvider', () => {
     await mounting
     expect(fake.created.maps).toHaveLength(0)
     expect(fake.created.panoramas).toHaveLength(0)
+  })
+
+  it('出題地域の形を渡すと、外をグレーで覆い、外には回答できない', async () => {
+    const fake = createFakeGoogle({})
+    // 範囲の左下の三角形だけが出題地域
+    const area = [[
+      { lat: 35, lng: 136 },
+      { lat: 35, lng: 137 },
+      { lat: 36, lng: 136 },
+    ]]
+    const provider = new GoogleMapProvider({ bounds, area, load: async () => fake.libs, onAuthFailure: () => () => {} })
+    await provider.mount({ panorama: document.createElement('div'), map: document.createElement('div') })
+    const guesses: LatLng[] = []
+    provider.onGuess((guess) => guesses.push(guess))
+
+    const outside = fake.created.polygons[0]!
+    expect(outside.options.clickable).toBe(false)
+    // 大きな四角形と、くり抜く出題地域の2つの輪
+    expect(outside.options.paths).toHaveLength(2)
+
+    const map = fake.created.maps[0]!
+    map.trigger('click', click({ lat: 35.9, lng: 136.9 }))
+    expect(guesses).toHaveLength(0)
+    map.trigger('click', click({ lat: 35.1, lng: 136.1 }))
+    expect(guesses).toEqual([{ lat: 35.1, lng: 136.1 }])
+
+    provider.destroy()
+    expect(outside.map).toBeNull()
+  })
+
+  it('見つかったパノラマが出題地域の外なら、その地点は使わない', async () => {
+    const fake = createFakeGoogle({
+      '35.1,136.1': { pano: 'in', position: { lat: 35.1, lng: 136.1 } },
+      '35.45,136.45': { pano: 'out', position: { lat: 35.55, lng: 136.55 } },
+    })
+    const area = [[
+      { lat: 35, lng: 136 },
+      { lat: 35, lng: 137 },
+      { lat: 36, lng: 136 },
+    ]]
+    const provider = new GoogleMapProvider({ bounds, area, load: async () => fake.libs, onAuthFailure: () => () => {} })
+    await provider.mount({ panorama: document.createElement('div'), map: document.createElement('div') })
+    await expect(provider.showPanorama(spot('a', 35.1, 136.1))).resolves.toEqual({ lat: 35.1, lng: 136.1 })
+    await expect(provider.showPanorama(spot('b', 35.45, 136.45))).rejects.toThrow('出題地域の外')
+  })
+
+  it('地図は出題範囲の近くだけ動かせて、小数のズームを使う', async () => {
+    const { created } = await setup()
+    expect(created.maps[0]!.options).toMatchObject({
+      restriction: { latLngBounds: { north: 36.3, south: 34.7, east: 137.3, west: 135.7 }, strictBounds: false },
+      isFractionalZoomEnabled: true,
+    })
+  })
+
+  it('外を覆う輪は、出題地域の輪の向きにかかわらず、外側と逆向きにする', () => {
+    const ring = [
+      { lat: 35, lng: 136 },
+      { lat: 35, lng: 137 },
+      { lat: 36, lng: 136 },
+    ]
+    for (const area of [[ring], [[...ring].reverse()]]) {
+      const [outer, hole] = outsidePaths(bounds, area)
+      expect(Math.sign(signedRingArea(outer!))).toBe(-Math.sign(signedRingArea(hole!)))
+    }
   })
 
   it('destroy のあとはクリックを知らせない', async () => {
