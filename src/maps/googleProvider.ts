@@ -1,6 +1,7 @@
 import { haversineDistanceMeters, type Bounds, type LatLng } from '../game/geo'
 import type { MapProvider } from '../game/provider'
 import type { Spot } from '../game/spots'
+import { subscribeAuthFailure } from './authFailure'
 import { loadMapsLibraries } from './loader'
 import './google.css'
 
@@ -18,7 +19,13 @@ export interface GoogleMapProviderOptions {
   searchRadiusMeters?: number
   /** パノラマの表示を待つ時間（ms）。過ぎたら表示できなかった扱いにする */
   statusTimeoutMs?: number
+  /** キーの認証の失敗（gm_authFailure）を知らせてもらう方法。テストではフェイクを渡す */
+  onAuthFailure?: (listener: () => void) => () => void
 }
+
+/** キーの認証に失敗したときに、プレイヤーに見せる説明 */
+export const AUTH_FAILURE_MESSAGE =
+  'Google マップを読み込めませんでした。API キーの設定か、Google Cloud の請求先アカウントに問題があるかもしれません。'
 
 /**
  * 出題用のパノラマの見せ方。住所と道路名は答えになるので出さない。
@@ -111,6 +118,10 @@ export class GoogleMapProvider implements MapProvider {
   private readonly load: () => Promise<GoogleLibraries>
   private readonly searchRadiusMeters: number
   private readonly statusTimeoutMs: number
+  private readonly subscribeAuth: (listener: () => void) => () => void
+  private readonly failureListeners = new Set<(error: Error) => void>()
+  private stopAuthListener: (() => void) | null = null
+  private destroyed = false
   private readonly listeners = new Set<(guess: LatLng) => void>()
   private readonly handles: google.maps.MapsEventListener[] = []
 
@@ -130,11 +141,17 @@ export class GoogleMapProvider implements MapProvider {
     this.load = options.load ?? loadMapsLibraries
     this.searchRadiusMeters = options.searchRadiusMeters ?? 50
     this.statusTimeoutMs = options.statusTimeoutMs ?? 8_000
+    this.subscribeAuth = options.onAuthFailure ?? subscribeAuthFailure
   }
 
   async mount(targets: { panorama: HTMLElement; map: HTMLElement }): Promise<void> {
     if (this.map) throw new Error('地図はもう作ってあります。1ゲームで mount は1回だけです')
+    if (this.destroyed) throw new Error('片付けたあとの地図は使えません')
+    // 認証の失敗は読み込みの途中でも起きるので、読み込む前から聞いておく
+    this.stopAuthListener = this.subscribeAuth(() => this.fail(new Error(AUTH_FAILURE_MESSAGE)))
     const libs = await this.load()
+    // 読み込みを待つ間にゲームをやめていたら、地図を作らない（作ると課金される）
+    if (this.destroyed) return
     this.libs = libs
     this.targets = targets
     this.Pin = definePin(libs.maps)
@@ -177,6 +194,11 @@ export class GoogleMapProvider implements MapProvider {
     return () => this.listeners.delete(listener)
   }
 
+  onFailure(listener: (error: Error) => void): () => void {
+    this.failureListeners.add(listener)
+    return () => this.failureListeners.delete(listener)
+  }
+
   showResult(answer: LatLng, guess: LatLng): void {
     const { libs, map } = this.requireMounted()
     this.locked = true
@@ -213,6 +235,10 @@ export class GoogleMapProvider implements MapProvider {
   }
 
   destroy(): void {
+    this.destroyed = true
+    this.stopAuthListener?.()
+    this.stopAuthListener = null
+    this.failureListeners.clear()
     this.listeners.clear()
     for (const handle of this.handles.splice(0)) handle.remove()
     this.removeRoundMarks()
@@ -224,6 +250,10 @@ export class GoogleMapProvider implements MapProvider {
     this.panorama = null
     this.service = null
     this.libs = null
+  }
+
+  private fail(error: Error): void {
+    for (const listener of [...this.failureListeners]) listener(error)
   }
 
   private handleClick(event: google.maps.MapMouseEvent): void {

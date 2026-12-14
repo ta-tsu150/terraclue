@@ -25,6 +25,11 @@ export interface MapProvider {
   showResult(answer: LatLng, guess: LatLng): void
   /** 次のラウンドに向けて、ピンや線を消す。パノラマと地図そのものは残す */
   clearRound(): void
+  /**
+   * 遊び続けられない失敗（API キーが使えないなど）を知らせてもらう。戻り値で登録を解除する。
+   * 失敗が起きない実装（デモ版など）は持たなくてよい。
+   */
+  onFailure?(listener: (error: Error) => void): () => void
   /** ゲームを終えるときに後片付けする */
   destroy(): void
 }

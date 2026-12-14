@@ -18,6 +18,7 @@ export class FakeMapProvider implements MapProvider {
   readonly results: { answer: LatLng; guess: LatLng }[] = []
   mountCount = 0
   private readonly listeners = new Set<(guess: LatLng) => void>()
+  private readonly failureListeners = new Set<(error: Error) => void>()
 
   private readonly options: FakeMapProviderOptions
 
@@ -43,6 +44,16 @@ export class FakeMapProvider implements MapProvider {
     return () => this.listeners.delete(listener)
   }
 
+  onFailure(listener: (error: Error) => void): () => void {
+    this.failureListeners.add(listener)
+    return () => this.failureListeners.delete(listener)
+  }
+
+  /** API キーが使えなくなったときのような、続けられない失敗を起こす */
+  failWith(error: Error): void {
+    for (const listener of [...this.failureListeners]) listener(error)
+  }
+
   placeGuess(guess: LatLng): void {
     for (const listener of this.listeners) listener(guess)
   }
@@ -55,5 +66,6 @@ export class FakeMapProvider implements MapProvider {
 
   destroy(): void {
     this.listeners.clear()
+    this.failureListeners.clear()
   }
 }

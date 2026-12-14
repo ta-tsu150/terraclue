@@ -4,6 +4,7 @@ import FinalScreen from './components/FinalScreen.vue'
 import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import { useGame } from './composables/useGame'
+import type { PlayLimit } from './game/playLimit'
 import type { MapProvider } from './game/provider'
 import type { GameOptions } from './game/session'
 import type { Spot } from './game/spots'
@@ -15,11 +16,13 @@ const props = defineProps<{
   regionName: string
   isDemo: boolean
   options?: GameOptions
+  /** 1日に遊べるゲーム数の上限。課金のないデモ版では渡さない */
+  playLimit?: PlayLimit | null
 }>()
 
 // props は起動時に main.ts から1回だけ渡され、途中で変わらない
-const game = useGame(props.createProvider, props.spots, props.options)
-const { phase, roundNumber, hasGuess, lastResult, totalScore, isLastRound, results, errorMessage } = game
+const game = useGame(props.createProvider, props.spots, props.options, props.playLimit ?? null)
+const { phase, playsLeft, roundNumber, hasGuess, lastResult, totalScore, isLastRound, results, errorMessage } = game
 
 onBeforeUnmount(() => game.dispose())
 </script>
@@ -30,6 +33,8 @@ onBeforeUnmount(() => game.dispose())
     :region-name="props.regionName"
     :rounds="game.rounds"
     :is-demo="props.isDemo"
+    :plays-left="playsLeft"
+    :daily-limit="game.dailyLimit"
     @start="game.requestStart"
   />
   <GameScreen

@@ -1,4 +1,5 @@
 import { computed, markRaw, ref, shallowRef } from 'vue'
+import type { PlayLimit } from '../game/playLimit'
 import type { MapProvider } from '../game/provider'
 import { GameSession, type GameOptions, type RoundResult } from '../game/session'
 import type { Spot } from '../game/spots'
@@ -13,8 +14,15 @@ export type GamePhase = 'home' | 'loading' | 'guessing' | 'roundResult' | 'final
  *
  * 地図とパノラマは begin のときに1回だけ作り（MapProvider.mount）、ラウンドをまたいで使い回す。
  * 新しいゲームを始めるたびに provider も作り直すので、Google 版では1ゲームにつき地図1回・パノラマ1回の課金になる。
+ *
+ * playLimit を渡すと、1日に遊べるゲーム数を数える（地図を作る begin のときに1ゲームと数える）。
  */
-export function useGame(createProvider: () => MapProvider, spots: readonly Spot[], options: GameOptions = {}) {
+export function useGame(
+  createProvider: () => MapProvider,
+  spots: readonly Spot[],
+  options: GameOptions = {},
+  playLimit: PlayLimit | null = null,
+) {
   const phase = ref<GamePhase>('home')
   const roundNumber = ref(0)
   const hasGuess = ref(false)
@@ -22,8 +30,12 @@ export function useGame(createProvider: () => MapProvider, spots: readonly Spot[
   const errorMessage = ref('')
   const rounds = options.rounds ?? 5
 
+  /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
+  const playsLeft = ref<number | null>(playLimit?.remaining() ?? null)
+
   let session: GameSession | null = null
   let stopGuessListener: (() => void) | null = null
+  let stopFailureListener: (() => void) | null = null
 
   const lastResult = computed(() => results.value.at(-1) ?? null)
   const totalScore = computed(() => results.value.reduce((sum, result) => sum + result.score, 0))
@@ -32,6 +44,11 @@ export function useGame(createProvider: () => MapProvider, spots: readonly Spot[
   /** ホームの「はじめる」。地図の要素が画面に出てから begin が呼ばれる */
   function requestStart(): void {
     dispose()
+    refreshPlaysLeft()
+    if (playsLeft.value === 0) {
+      phase.value = 'home'
+      return
+    }
     results.value = []
     roundNumber.value = 0
     hasGuess.value = false
@@ -42,12 +59,20 @@ export function useGame(createProvider: () => MapProvider, spots: readonly Spot[
   /** 地図とパノラマを作り、1ラウンド目を出題する */
   async function begin(targets: { panorama: HTMLElement; map: HTMLElement }): Promise<void> {
     if (phase.value !== 'loading' || session) return
+    // 地図を作る直前に数える（ここで数えれば、課金される読み込みと回数がそろう）
+    if (playLimit && !playLimit.consume()) {
+      refreshPlaysLeft()
+      phase.value = 'home'
+      return
+    }
+    refreshPlaysLeft()
     try {
       const provider = markRaw(createProvider())
       session = markRaw(new GameSession(provider, spots, options))
       stopGuessListener = provider.onGuess(() => {
         if (phase.value === 'guessing') hasGuess.value = true
       })
+      stopFailureListener = provider.onFailure?.((error) => fail(error)) ?? null
       await provider.mount(targets)
       await startRound()
     } catch (error) {
@@ -85,13 +110,20 @@ export function useGame(createProvider: () => MapProvider, spots: readonly Spot[
 
   function backHome(): void {
     dispose()
+    refreshPlaysLeft()
     phase.value = 'home'
+  }
+
+  function refreshPlaysLeft(): void {
+    if (playLimit) playsLeft.value = playLimit.remaining()
   }
 
   /** 地図とパノラマを片付ける。画面を離れるときにも呼ぶ */
   function dispose(): void {
     stopGuessListener?.()
     stopGuessListener = null
+    stopFailureListener?.()
+    stopFailureListener = null
     session?.destroy()
     session = null
   }
@@ -113,6 +145,8 @@ export function useGame(createProvider: () => MapProvider, spots: readonly Spot[
   return {
     phase,
     rounds,
+    playsLeft,
+    dailyLimit: playLimit?.limit ?? null,
     roundNumber,
     hasGuess,
     results,

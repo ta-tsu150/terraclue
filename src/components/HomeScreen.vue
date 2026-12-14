@@ -6,6 +6,9 @@ const props = defineProps<{
   regionName: string
   rounds: number
   isDemo: boolean
+  /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
+  playsLeft: number | null
+  dailyLimit: number | null
 }>()
 
 const emit = defineEmits<{ start: [] }>()
@@ -35,9 +38,24 @@ const emit = defineEmits<{ start: [] }>()
     >
       いまはデモ表示です。風景の代わりに色の板が出ます。地図の方眼のどこかが正解です。
     </p>
+    <p
+      v-if="props.playsLeft === 0"
+      class="home__notice"
+      role="status"
+    >
+      今日の分（1日 {{ props.dailyLimit }} ゲーム）は遊び終わりました。<br>
+      日本時間の 17:00（夏の間は 16:00）を過ぎると、また遊べます。
+    </p>
+    <p
+      v-else-if="props.playsLeft !== null"
+      class="home__plays"
+    >
+      今日はあと {{ props.playsLeft }} ゲーム遊べます
+    </p>
     <button
       class="button button--primary"
       type="button"
+      :disabled="props.playsLeft === 0"
       @click="emit('start')"
     >
       はじめる
@@ -85,6 +103,11 @@ const emit = defineEmits<{ start: [] }>()
 .home__rules dd {
   margin: 0;
   color: var(--text-h);
+}
+
+.home__plays {
+  margin: 0;
+  font-size: 0.9rem;
 }
 
 .home__notice {

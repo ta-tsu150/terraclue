@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import App from './App.vue'
 import { FakeMapProvider } from './game/fakeProvider'
+import { createPlayLimit, type PlayLimit } from './game/playLimit'
 import type { Spot } from './game/spots'
 
 const spots: Spot[] = Array.from({ length: 6 }, (_, i) => ({
@@ -13,7 +14,7 @@ const spots: Spot[] = Array.from({ length: 6 }, (_, i) => ({
   enabled: true,
 }))
 
-function setup(rounds = 2) {
+function setup(rounds = 2, playLimit: PlayLimit | null = null) {
   const providers: FakeMapProvider[] = []
   const wrapper = mount(App, {
     props: {
@@ -26,6 +27,7 @@ function setup(rounds = 2) {
       regionName: 'テスト地域',
       isDemo: false,
       options: { rounds, random: () => 0 },
+      playLimit,
     },
   })
   return { wrapper, providers }
@@ -110,6 +112,58 @@ describe('App', () => {
 
     await button(wrapper, 'ホームへ').trigger('click')
     expect(wrapper.text()).toContain('はじめる')
+  })
+
+  it('1日の上限まで遊ぶと、ホームで止まって地図を作らない', async () => {
+    const data = new Map<string, string>()
+    const playLimit = createPlayLimit({
+      limit: 2,
+      storage: { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => void data.set(key, value) },
+      now: () => new Date('2026-12-14T18:00:00+09:00'),
+    })
+    const { wrapper, providers } = setup(1, playLimit)
+    expect(wrapper.text()).toContain('今日はあと 2 ゲーム遊べます')
+
+    // 1ゲーム目は途中でやめても1ゲームと数える（地図はもう読み込んでいる）
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    await button(wrapper, 'やめる').trigger('click')
+    expect(wrapper.text()).toContain('今日はあと 1 ゲーム遊べます')
+
+    // 2ゲーム目を最後まで遊ぶ
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    providers[1]!.placeGuess({ lat: 35, lng: 136 })
+    await flushPromises()
+    await button(wrapper, '回答する').trigger('click')
+    await button(wrapper, '最終結果へ').trigger('click')
+    await flushPromises()
+
+    // 「もう一度遊ぶ」はホームに戻るだけで、新しい地図は作らない
+    await button(wrapper, 'もう一度遊ぶ').trigger('click')
+    await flushPromises()
+    expect(providers).toHaveLength(2)
+    expect(wrapper.text()).toContain('今日の分（1日 2 ゲーム）は遊び終わりました')
+    expect(button(wrapper, 'はじめる').attributes('disabled')).toBeDefined()
+  })
+
+  it('デモ版では回数を数えず、表示もしない', () => {
+    const { wrapper } = setup()
+    expect(wrapper.text()).not.toContain('ゲーム遊べます')
+  })
+
+  it('地図サービスが続けられない失敗を知らせたら、エラーを出して片付ける', async () => {
+    const { wrapper, providers } = setup()
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    providers[0]!.failWith(new Error('Google マップを読み込めませんでした'))
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Google マップを読み込めませんでした')
+
+    // 片付けたあとは、もう知らせが届いても何も起きない
+    providers[0]!.failWith(new Error('2回目'))
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).not.toContain('2回目')
   })
 
   it('途中でやめるとホームに戻る', async () => {

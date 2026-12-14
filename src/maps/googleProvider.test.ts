@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest'
 import type { LatLng } from '../game/geo'
+import { GameSession } from '../game/session'
 import type { Spot } from '../game/spots'
-import { GoogleMapProvider, MAP_OPTIONS, PANORAMA_OPTIONS, type GoogleLibraries } from './googleProvider'
+import { createAuthFailureHub } from './authFailure'
+import { AUTH_FAILURE_MESSAGE, GoogleMapProvider, MAP_OPTIONS, PANORAMA_OPTIONS, type GoogleLibraries } from './googleProvider'
 
 /**
  * Maps JavaScript API のフェイク。通信せず、作られたインスタンスと呼ばれた操作を記録する。
@@ -147,10 +149,11 @@ async function setup() {
     '35.2,136.2': { pano: 'p2', position: { lat: 35.2, lng: 136.2 } },
   })
   const load = vi.fn(async () => fake.libs)
-  const provider = new GoogleMapProvider({ bounds, load, statusTimeoutMs: 50 })
+  const authFailure = createAuthFailureHub()
+  const provider = new GoogleMapProvider({ bounds, load, statusTimeoutMs: 50, onAuthFailure: authFailure.subscribe })
   const targets = { panorama: document.createElement('div'), map: document.createElement('div') }
   await provider.mount(targets)
-  return { ...fake, provider, load, targets }
+  return { ...fake, provider, load, targets, authFailure }
 }
 
 const click = (point: LatLng) => ({ latLng: latLng(point) })
@@ -165,6 +168,33 @@ describe('GoogleMapProvider', () => {
     expect(created.maps).toHaveLength(1)
     expect(created.panoramas).toHaveLength(1)
     expect(created.panoramas[0]!.pano).toBe('p2')
+  })
+
+  it('5ラウンド遊び切っても、地図とパノラマは1つずつ（パノラマのない地点を飛ばしても増えない）', async () => {
+    // 6地点のうち s2 だけパノラマがない。5ラウンドなので、ちょうど s2 を飛ばして使い切る
+    const spots = Array.from({ length: 6 }, (_, i) => spot(`s${i + 1}`, 35 + (i + 1) / 10, 136 + (i + 1) / 10))
+    const panoramas = Object.fromEntries(
+      spots
+        .filter((s) => s.id !== 's2')
+        .map((s) => [`${s.lat},${s.lng}`, { pano: `p-${s.id}`, position: { lat: s.lat, lng: s.lng } }]),
+    )
+    const fake = createFakeGoogle(panoramas)
+    const load = vi.fn(async () => fake.libs)
+    const provider = new GoogleMapProvider({ bounds, load, statusTimeoutMs: 50, onAuthFailure: () => () => {} })
+    await provider.mount({ panorama: document.createElement('div'), map: document.createElement('div') })
+    const session = new GameSession(provider, spots, { rounds: 5, random: () => 0 })
+
+    for (let round = 1; round <= 5; round += 1) {
+      await session.startRound()
+      fake.created.maps[0]!.trigger('click', click({ lat: 35.5, lng: 136.5 }))
+      session.confirmGuess()
+    }
+    expect(session.isFinished).toBe(true)
+    expect(session.results.map((result) => result.spotId)).not.toContain('s2')
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(fake.created.maps).toHaveLength(1)
+    expect(fake.created.panoramas).toHaveLength(1)
+    session.destroy()
   })
 
   it('mount を2回呼ぶとエラーにする（2つ目の地図で課金されないように）', async () => {
@@ -240,6 +270,33 @@ describe('GoogleMapProvider', () => {
     const { provider, created } = await setup()
     provider.showResult({ lat: 35.1, lng: 136.1 }, { lat: 35.1001, lng: 136.1 })
     expect(created.maps[0]!.zoom).toBe(17)
+  })
+
+  it('キーの認証に失敗したら、続けられない失敗として知らせる', async () => {
+    const { provider, authFailure } = await setup()
+    const errors: Error[] = []
+    provider.onFailure((error) => errors.push(error))
+    authFailure.notify()
+    expect(errors).toHaveLength(1)
+    expect(errors[0]!.message).toBe(AUTH_FAILURE_MESSAGE)
+
+    // 片付けたあとは知らせない
+    provider.destroy()
+    authFailure.notify()
+    expect(errors).toHaveLength(1)
+  })
+
+  it('読み込みを待つ間にやめたら、地図もパノラマも作らない', async () => {
+    const fake = createFakeGoogle({})
+    let finishLoading: (libs: GoogleLibraries) => void = () => {}
+    const load = () => new Promise<GoogleLibraries>((resolve) => (finishLoading = resolve))
+    const provider = new GoogleMapProvider({ bounds, load, onAuthFailure: () => () => {} })
+    const mounting = provider.mount({ panorama: document.createElement('div'), map: document.createElement('div') })
+    provider.destroy()
+    finishLoading(fake.libs)
+    await mounting
+    expect(fake.created.maps).toHaveLength(0)
+    expect(fake.created.panoramas).toHaveLength(0)
   })
 
   it('destroy のあとはクリックを知らせない', async () => {
