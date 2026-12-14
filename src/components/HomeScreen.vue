@@ -11,6 +11,8 @@ const props = defineProps<{
   /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
   playsLeft: number | null
   dailyLimit: number | null
+  /** 地図以外に使ったデータの出典 */
+  credits: readonly string[]
 }>()
 
 const emit = defineEmits<{ start: [] }>()
@@ -92,6 +94,17 @@ const emit = defineEmits<{ start: [] }>()
         今日はあと {{ props.playsLeft }} ゲーム遊べます
       </p>
     </div>
+    <footer
+      v-if="props.credits.length > 0"
+      class="home__credits"
+    >
+      <p
+        v-for="credit in props.credits"
+        :key="credit"
+      >
+        {{ credit }}
+      </p>
+    </footer>
   </main>
 </template>
 
@@ -224,6 +237,21 @@ const emit = defineEmits<{ start: [] }>()
 .home__plays {
   margin: -0.5rem 0 0;
   font-size: 0.85rem;
+}
+
+.home__credits {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 0.5rem;
+  font-size: 0.7rem;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.home__credits p {
+  margin: 0;
 }
 
 .home__notice {

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>ランダム出題の確認（開発用）</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; line-height: 1.6; }
+      h1 { font-size: 1.2rem; }
+      #result { font-family: ui-monospace, monospace; white-space: pre-wrap; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <h1>ランダム出題の確認（開発用・本番には含まれない）</h1>
+    <p>
+      ゲームと同じように四日市市の中にランダムな候補を作り、それぞれの近くに Google 公式の屋外パノラマがあるかを
+      StreetViewService.getPanorama だけで調べる。地図もパノラマも作らないので、Map loads には数えられない
+      （関門2の実測で、getPanorama は数に入らなかった）。座標は画面にも出さず、どこにも保存しない。
+    </p>
+    <label>探す半径（m） <input id="radius" type="number" min="10" value="400" /></label>
+    <button id="run" type="button">調べる</button>
+    <div id="result"></div>
+    <script type="module" src="/src/dev/spot-check.ts"></script>
+  </body>
+</html>

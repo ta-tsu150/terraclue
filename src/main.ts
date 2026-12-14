@@ -5,13 +5,15 @@ import { DemoMapProvider } from './demo/demoProvider'
 import { DEMO_BOUNDS, DEMO_SPOTS } from './demo/demoSpots'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
 import type { MapProvider } from './game/provider'
+import type { GameOptions } from './game/session'
+import type { SpotSource } from './composables/useGame'
 
 /**
  * 地図サービスの選び方。
  * - ふだんはデモ版（Google に通信しない）。本番（GitHub Pages）もいまはデモ版だけ。
  * - 開発サーバーで URL に ?provider=google を付けたときだけ Google 版にする。
  *   開くだけで課金の数に入るので、うっかり読み込まないよう明示したときに限る。
- * 出題地点は、本物の地点ができるまでデモ用の地点（東京駅の周り）を両方で使う。
+ * 出題地点：Google 版は四日市市の中からランダム（src/regions/yokkaichi.ts）。デモ版は東京駅の周りのダミー地点のまま。
  */
 /**
  * Google 版で、1つのブラウザが1日に遊べるゲーム数。
@@ -21,25 +23,44 @@ const GOOGLE_DAILY_GAMES = 20
 
 async function chooseProvider(): Promise<{
   createProvider: () => MapProvider
+  spots: SpotSource
+  options: GameOptions
   regionName: string
+  /** 地図以外に使ったデータの出典（ホームに出す） */
+  credits: string[]
   isDemo: boolean
   playLimit: PlayLimit | null
 }> {
   const wantsGoogle = new URLSearchParams(window.location.search).get('provider') === 'google'
   if (import.meta.env.DEV && wantsGoogle) {
     // Google 版のコードは、使うときだけ読み込む（本番の JS に含めない）
-    const { GoogleMapProvider } = await import('./maps/googleProvider')
+    const [{ GoogleMapProvider }, region, { YOKKAICHI_AREA, YOKKAICHI_AREA_CREDIT }] = await Promise.all([
+      import('./maps/googleProvider'),
+      import('./regions/yokkaichi'),
+      import('./regions/yokkaichiArea'),
+    ])
     return {
-      // デモ用の地点は手で選んでいないので、広めに探す
-      createProvider: () => new GoogleMapProvider({ bounds: DEMO_BOUNDS, searchRadiusMeters: 200 }),
-      regionName: '東京駅の周り（Google 版の試験）',
+      createProvider: () =>
+        new GoogleMapProvider({
+          bounds: region.YOKKAICHI_BOUNDS,
+          area: YOKKAICHI_AREA,
+          searchRadiusMeters: region.YOKKAICHI_SEARCH_RADIUS_METERS,
+        }),
+      // ゲームのたびに、市の中からランダムに候補を作る
+      spots: () => region.yokkaichiRandomSpots(),
+      options: { scaleMeters: region.YOKKAICHI_SCALE_METERS },
+      regionName: region.YOKKAICHI_NAME,
+      credits: [YOKKAICHI_AREA_CREDIT],
       isDemo: false,
       playLimit: createPlayLimit({ limit: GOOGLE_DAILY_GAMES }),
     }
   }
   return {
     createProvider: () => new DemoMapProvider(DEMO_BOUNDS),
+    spots: DEMO_SPOTS,
+    options: {},
     regionName: 'デモ（東京駅の周り）',
+    credits: [],
     isDemo: true,
     playLimit: null,
   }
@@ -62,5 +83,5 @@ function shouldShowIntro(): boolean {
 
 void chooseProvider().then((provider) => {
   // 各ラウンドの始めに「ROUND 2 / 5」を少し見せて、切り替わりの間をつくる
-  createApp(App, { ...provider, spots: DEMO_SPOTS, showIntro: shouldShowIntro(), roundIntroMs: 900 }).mount('#app')
+  createApp(App, { ...provider, showIntro: shouldShowIntro(), roundIntroMs: 900 }).mount('#app')
 })

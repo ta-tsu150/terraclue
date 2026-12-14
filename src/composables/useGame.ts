@@ -23,9 +23,12 @@ export interface GameExtras {
   roundIntroMs?: number
 }
 
+/** 出題地点。決まった一覧か、ゲームのたびに作る関数（ランダム出題） */
+export type SpotSource = readonly Spot[] | (() => readonly Spot[])
+
 export function useGame(
   createProvider: () => MapProvider,
-  spots: readonly Spot[],
+  spots: SpotSource,
   options: GameOptions = {},
   extras: GameExtras = {},
 ) {
@@ -76,7 +79,8 @@ export function useGame(
     refreshPlaysLeft()
     try {
       const provider = markRaw(createProvider())
-      session = markRaw(new GameSession(provider, spots, options))
+      const list = typeof spots === 'function' ? spots() : spots
+      session = markRaw(new GameSession(provider, list, options))
       stopGuessListener = provider.onGuess(() => {
         if (phase.value === 'guessing') hasGuess.value = true
       })

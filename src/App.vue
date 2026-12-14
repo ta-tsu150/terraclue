@@ -5,21 +5,23 @@ import FinalScreen from './components/FinalScreen.vue'
 import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import IntroOverlay from './components/IntroOverlay.vue'
-import { useGame } from './composables/useGame'
+import { useGame, type SpotSource } from './composables/useGame'
 import type { PlayLimit } from './game/playLimit'
 import type { MapProvider } from './game/provider'
 import type { GameOptions } from './game/session'
-import type { Spot } from './game/spots'
 
 const props = defineProps<{
   /** 1ゲームごとに新しく作る地図サービス（デモ版か Google 版） */
   createProvider: () => MapProvider
-  spots: readonly Spot[]
+  /** 出題地点。決まった一覧か、ゲームのたびに作る関数（ランダム出題） */
+  spots: SpotSource
   regionName: string
   isDemo: boolean
   options?: GameOptions
   /** 1日に遊べるゲーム数の上限。課金のないデモ版では渡さない */
   playLimit?: PlayLimit | null
+  /** 地図以外に使ったデータの出典（ホームに出す） */
+  credits?: readonly string[]
   /** 最初の演出を出すか（main.ts が決める） */
   showIntro?: boolean
   /** 各ラウンドの読み込み画面を、少なくとも見せる時間（ms） */
@@ -57,6 +59,7 @@ onBeforeUnmount(() => game.dispose())
       :is-demo="props.isDemo"
       :plays-left="playsLeft"
       :daily-limit="game.dailyLimit"
+      :credits="props.credits ?? []"
       @start="game.requestStart"
     />
     <GameScreen

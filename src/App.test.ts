@@ -212,6 +212,30 @@ describe('App', () => {
     }
   })
 
+  it('地点を作る関数を渡すと、ゲームのたびに作り直す（ランダム出題）', async () => {
+    let made = 0
+    const wrapper = mount(App, {
+      props: {
+        createProvider: () => new FakeMapProvider(),
+        spots: () => {
+          made += 1
+          return spots
+        },
+        regionName: 'テスト地域',
+        isDemo: false,
+        options: { rounds: 1, random: () => 0 },
+      },
+    })
+    expect(made).toBe(0)
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    expect(made).toBe(1)
+    await button(wrapper, 'やめる').trigger('click')
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    expect(made).toBe(2)
+  })
+
   it('途中でやめるとホームに戻る', async () => {
     const { wrapper } = setup()
     await button(wrapper, 'はじめる').trigger('click')
