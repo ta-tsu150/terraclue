@@ -42,8 +42,15 @@ jobs:
         run: npm test
 
       # `build` runs vue-tsc before vite build, so a type error stops the deploy.
+      # The Maps key comes from the repository secret GOOGLE_MAPS_API_KEY. Without it the
+      # build falls back to the demo version, which never calls Google, so a missing secret
+      # costs nothing. The key ends up in the published JS, as it always does for the Maps
+      # JavaScript API: it is protected by its website and API restrictions and by the daily
+      # quota in Google Cloud, not by being secret.
       - name: Build
         run: npm run build
+        env:
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3

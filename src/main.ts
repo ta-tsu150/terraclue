@@ -4,15 +4,16 @@ import App from './App.vue'
 import { DemoMapProvider } from './demo/demoProvider'
 import { DEMO_BOUNDS, DEMO_SPOTS } from './demo/demoSpots'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
+import { chooseProviderKind } from './game/providerChoice'
 import type { MapProvider } from './game/provider'
 import type { GameOptions } from './game/session'
 import type { SpotSource } from './composables/useGame'
 
 /**
- * 地図サービスの選び方。
- * - ふだんはデモ版（Google に通信しない）。本番（GitHub Pages）もいまはデモ版だけ。
- * - 開発サーバーで URL に ?provider=google を付けたときだけ Google 版にする。
- *   開くだけで課金の数に入るので、うっかり読み込まないよう明示したときに限る。
+ * 地図サービスの選び方は src/game/providerChoice.ts。
+ * - キーなしでビルドするとデモ版（Google に通信しない）。
+ * - 開発サーバーでは ?provider=google を付けたときだけ Google 版。
+ * - 本番（GitHub Actions が Secrets のキーを入れてビルド）は Google 版。?provider=demo でデモ版。
  * 出題地点：Google 版は四日市市の中からランダム（src/regions/yokkaichi.ts）。デモ版は東京駅の周りのダミー地点のまま。
  */
 /**
@@ -31,8 +32,13 @@ async function chooseProvider(): Promise<{
   isDemo: boolean
   playLimit: PlayLimit | null
 }> {
-  const wantsGoogle = new URLSearchParams(window.location.search).get('provider') === 'google'
-  if (import.meta.env.DEV && wantsGoogle) {
+  const kind = chooseProviderKind({
+    dev: import.meta.env.DEV,
+    hasKey: Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY),
+    search: window.location.search,
+  })
+  // キーの条件を if にも書くのは、キーなしのビルドで Google 版のコードを丸ごと落とすため
+  if (import.meta.env.VITE_GOOGLE_MAPS_API_KEY && kind === 'google') {
     // Google 版のコードは、使うときだけ読み込む（本番の JS に含めない）
     const [{ GoogleMapProvider }, region, { YOKKAICHI_AREA, YOKKAICHI_AREA_CREDIT }] = await Promise.all([
       import('./maps/googleProvider'),
