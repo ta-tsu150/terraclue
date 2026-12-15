@@ -45,7 +45,13 @@ Google Maps Platform は使った分だけ課金されるので、費用が出�
 - Vitest、happy-dom、Vue Test Utils、ESLint、vue-tsc
 - GitHub Actions で lint・テスト・ビルドをして、GitHub Pages に公開
 
+サーバーもデータベースも持たず、静的サイトと Google Maps Platform だけで動きます。
+
+![TerraClue のシステム構成。GitHub Actions で検査・ビルドして GitHub Pages に公開し、ブラウザが Google Maps Platform から地図とストリートビューを読み込む。下に費用を出さないための4つの制限](.github/images/architecture-system.png)
+
 ### 設計
+
+![TerraClue アプリ内部の構成。起動・画面・状態・ロジック・地図サービスの層に分かれ、地図サービスは MapProvider インターフェースで Google 版・デモ版・テスト用を差し替える](.github/images/architecture-internals.png)
 
 - **地図サービスとの境目を1つにする**：ゲームの進行（`src/game/session.ts`）は `MapProvider`（`src/game/provider.ts`）だけに依存します。Google 版（`src/maps/googleProvider.ts`）、デモ版（`src/demo/demoProvider.ts`）、テスト用のフェイクを差し替えられます。Google の規約で Street View と Google 以外の地図は混ぜられないので、「全部 Google」か「全部 Google 以外」かを実装ごと切り替える形にしています。
 - **出題地域を足せる**：地域ごとに、境界・候補の数・採点の尺度・テーマの色を1か所にまとめています（`src/regions/regions.ts`）。境界の大半が海の川越町は、地図に陸だけを映します。
