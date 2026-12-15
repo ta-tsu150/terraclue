@@ -574,3 +574,49 @@ describe('利用規約', () => {
     expect(wrapper.text()).not.toContain('利用規約・クレジット')
   })
 })
+
+describe('風景を広げる', () => {
+  it('全画面にできない端末では、風景を広げて地図に戻せる。次のラウンドで元に戻る', async () => {
+    const { wrapper, providers } = setup(2)
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    const game = () => wrapper.find('main.game')
+
+    await button(wrapper, '風景を広げる').trigger('click')
+    expect(game().classes()).toContain('game--expanded')
+    await button(wrapper, '地図に戻る').trigger('click')
+    expect(game().classes()).not.toContain('game--expanded')
+
+    // Esc でも戻る
+    await button(wrapper, '風景を広げる').trigger('click')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(game().classes()).not.toContain('game--expanded')
+
+    // 結果を見ている間に広げても、次のラウンドでは元の画面から始まる
+    const provider = providers[0]!
+    provider.placeGuess(provider.shown[0]!)
+    await flushPromises()
+    await button(wrapper, '回答する').trigger('click')
+    await button(wrapper, '風景を広げる').trigger('click')
+    expect(game().classes()).toContain('game--expanded')
+    await button(wrapper, '次のラウンドへ').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('ラウンド 2 / 2')
+    expect(game().classes()).not.toContain('game--expanded')
+    wrapper.unmount()
+  })
+
+  it('全画面にできる端末（PC・Android）では出さない（Google の全画面ボタンを使う）', async () => {
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => true })
+    try {
+      const { wrapper } = setup(1)
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('button').some((b) => b.text() === '風景を広げる')).toBe(false)
+      wrapper.unmount()
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenEnabled')
+    }
+  })
+})

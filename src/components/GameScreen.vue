@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { GamePhase } from '../composables/useGame'
 import { useCountUp } from '../composables/useCountUp'
 import { formatDistance, formatScore } from '../game/format'
@@ -46,6 +46,32 @@ const hint = computed(() => {
   return touch ? '地図をタップしてピンを置く' : '地図をクリックしてピンを置く'
 })
 
+/**
+ * 風景を広げる（地図と下の欄を一時的に隠して、風景を画面いっぱいにする）。
+ * Google の全画面ボタンが使えない端末（iPhone。ページの一部を全画面にする機能がない）だけに出す。
+ * PC や Android では Google の全画面ボタンが出るので、ボタンが2つにならないよう出さない。
+ * ラウンドが変わったら元に戻す（地図と回答のボタンが隠れたままにならないように）。
+ */
+function supportsElementFullscreen(): boolean {
+  const doc = document as Document & { webkitFullscreenEnabled?: boolean }
+  return Boolean(doc.fullscreenEnabled || doc.webkitFullscreenEnabled)
+}
+const canExpand = !supportsElementFullscreen()
+const expanded = ref(false)
+const showExpand = computed(() => canExpand && props.phase !== 'loading')
+watch(
+  () => [props.phase, props.roundNumber],
+  () => {
+    expanded.value = false
+  },
+)
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && expanded.value) expanded.value = false
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
 const verdict = computed(() => {
   const score = props.lastResult?.score ?? 0
   if (score >= MAX_ROUND_SCORE * 0.9) return 'ピタリ！'
@@ -58,7 +84,7 @@ const verdict = computed(() => {
 <template>
   <main
     class="game"
-    :class="`game--${props.phase}`"
+    :class="[`game--${props.phase}`, { 'game--expanded': expanded }]"
   >
     <div class="game__stage">
       <!--
@@ -85,6 +111,30 @@ const verdict = computed(() => {
         ref="panorama"
         class="game__panorama"
       />
+      <!-- 左上は Google の表示（ロゴ・著作権は下、ズームは右下）と重ならない -->
+      <button
+        v-if="showExpand"
+        class="game__expand"
+        type="button"
+        @click="expanded = !expanded"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="16"
+          height="16"
+          aria-hidden="true"
+        >
+          <path
+            v-if="expanded"
+            d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"
+          />
+          <path
+            v-else
+            d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+          />
+        </svg>
+        {{ expanded ? '地図に戻る' : '風景を広げる' }}
+      </button>
     </div>
     <aside class="game__side">
       <header
@@ -212,6 +262,8 @@ const verdict = computed(() => {
 .game__panorama {
   position: absolute;
   inset: 0;
+  /* Google の中の重なり順（z-index）をこの中に閉じ込めて、上に置くボタンが隠れないようにする */
+  z-index: 0;
   transition: opacity 0.5s var(--ease-out);
 }
 
@@ -289,6 +341,36 @@ const verdict = computed(() => {
     opacity: 0;
     transform: scale(3.2);
   }
+}
+
+/* 風景を広げるボタン。風景の上に置くので、どの風景の上でも読める色にする */
+.game__expand {
+  position: absolute;
+  top: calc(0.6rem + env(safe-area-inset-top));
+  left: calc(0.6rem + env(safe-area-inset-left));
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: 999px;
+  color: #fff;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: rgb(10 14 12 / 0.6);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+  z-index: 1;
+}
+
+.game__expand svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* ---------- 右（下）の欄 ---------- */
@@ -555,5 +637,15 @@ const verdict = computed(() => {
     grid-template-rows: minmax(0, 0.7fr) minmax(0, 1.3fr);
   }
 
+}
+
+/* 風景を広げたとき：風景だけを画面いっぱいに（PC 向けの横並びでも、スマートフォン向けの縦並びでも） */
+.game.game--expanded {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.game--expanded .game__side {
+  display: none;
 }
 </style>
