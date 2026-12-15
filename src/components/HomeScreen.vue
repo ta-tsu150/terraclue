@@ -27,6 +27,13 @@ const props = defineProps<{
 
 const emit = defineEmits<{ start: []; terms: []; 'update:regionId': [id: string] }>()
 
+/**
+ * 作者のほかの作品を並べたページ（ポートフォリオの Playground）。
+ * 同じ ta-tsu150.github.io の中にあるので、パスだけで書く。
+ * 「前のページへ戻る」にしないのは、共有リンクから直接来た人には戻る先がないから
+ */
+const MORE_WORKS_HREF = '/playground/'
+
 const resetLabel = computed(() => (props.playsResetAt ? formatResetTime(props.playsResetAt, new Date()) : null))
 const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]! : null))
 </script>
@@ -123,24 +130,36 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
         今日はあと {{ props.playsLeft }} ゲーム遊べます
       </p>
     </div>
-    <footer
-      v-if="props.credits.length > 0 || props.showTerms"
-      class="home__credits"
-    >
+    <footer class="home__credits">
       <p
         v-for="credit in props.credits"
         :key="credit"
       >
         {{ credit }}
       </p>
-      <button
-        v-if="props.showTerms"
-        class="home__terms"
-        type="button"
-        @click="emit('terms')"
+      <!-- ゲームの途中で押して抜けないよう、ほかの作品へのリンクはホームにだけ置く -->
+      <nav
+        class="home__links"
+        aria-label="このアプリの外へのリンク"
       >
-        利用規約・クレジット
-      </button>
+        <button
+          v-if="props.showTerms"
+          class="home__link"
+          type="button"
+          @click="emit('terms')"
+        >
+          利用規約・クレジット
+        </button>
+        <span
+          v-if="props.showTerms"
+          class="home__sep"
+          aria-hidden="true"
+        >·</span>
+        <a
+          class="home__link"
+          :href="MORE_WORKS_HREF"
+        >ほかの作品も見る</a>
+      </nav>
     </footer>
   </main>
 </template>
@@ -292,8 +311,14 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
   margin: 0;
 }
 
-.home__terms {
+.home__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
   margin-top: 0.15rem;
+}
+.home__link {
   padding: 0.35rem 0.5rem;
   border: 0;
   color: inherit;

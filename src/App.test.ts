@@ -312,6 +312,15 @@ describe('App', () => {
     expect(wrapper.text()).toContain('はじめる')
   })
 
+  it('ホームには、作者のほかの作品の一覧へのリンクがある。ゲームの途中には出さない', async () => {
+    const { wrapper } = setup()
+    const link = wrapper.findAll('a').find((a) => a.text() === 'ほかの作品も見る')
+    expect(link?.attributes('href')).toBe('/playground/')
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('ほかの作品も見る')
+  })
+
   describe('出題地域を選ぶ', () => {
     function setupRegions() {
       const made: string[] = []
