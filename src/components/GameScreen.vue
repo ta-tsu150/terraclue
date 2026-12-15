@@ -27,7 +27,6 @@ const emit = defineEmits<{
 // 地図サービスがこの2つの要素の中身を作る。Vue はこの中に何も描かない
 const panoramaEl = useTemplateRef<HTMLElement>('panorama')
 const mapEl = useTemplateRef<HTMLElement>('map')
-const finalEl = useTemplateRef<HTMLElement>('final')
 
 onMounted(() => {
   if (panoramaEl.value && mapEl.value) emit('ready', { panorama: panoramaEl.value, map: mapEl.value })
@@ -66,15 +65,6 @@ watch(
     expanded.value = false
   },
 )
-
-// 一時的な調査用（?debug=scroll のときだけ、最終結果のスクロールを記録する）。原因が分かったら消す。
-// 最終結果を出した瞬間から記録できるよう、ゲームの画面を出したときに先に読み込んでおく
-const scrollDebug =
-  new URLSearchParams(window.location.search).get('debug') === 'scroll' ? import('../dev/scrollDebug') : null
-
-watch(finalEl, (element) => {
-  if (element) void scrollDebug?.then(({ startScrollDebug }) => startScrollDebug(element))
-})
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && expanded.value) expanded.value = false
@@ -190,7 +180,6 @@ const verdict = computed(() => {
       <!-- 最終結果では、地図とパノラマはそのまま残し（ふりかえりに使う）、この欄だけを結果に替える -->
       <section
         v-if="props.phase === 'final'"
-        ref="final"
         class="game__panel game__panel--final"
       >
         <slot name="final" />
