@@ -44,16 +44,27 @@ export const AUTH_FAILURE_MESSAGE =
  * 出題用のパノラマの見せ方。住所と道路名は答えになるので出さない。
  * Google のロゴ・著作権表示・規約のリンクは消さない（規約で求められている）。
  * スマートフォンで向きのセンサーの許可を求められないよう、モーション操作は切る。
+ * その場から動けないようにする（動けると「ここはどこ？」の前提が崩れる）。
+ * 移動の矢印（linksControl）と、道路をクリックして進む操作（clickToGo）を切る。
+ * キーボードでの移動はここでは切れないので、GoogleMapProvider でキーを止め、念のためパノラマが変わったら戻す。
+ * 見回す（ドラッグで向きを変える）・ズームはできる。
  */
 export const PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
   addressControl: false,
   showRoadLabels: false,
+  linksControl: false,
+  clickToGo: false,
   enableCloseButton: false,
   motionTracking: false,
   motionTrackingControl: false,
   fullscreenControl: true,
   visible: false,
 }
+
+/**
+ * パノラマの中で前後に動くキー。見回す（左右の矢印）・ズーム（+/-）のキーは止めない。
+ */
+const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S', 'PageUp', 'PageDown'])
 
 /**
  * 回答用の地図。地図の上から Street View を開けると答えが分かり、しかも別に課金されるので、ペグマンは出さない。
@@ -192,6 +203,9 @@ export class GoogleMapProvider implements MapProvider {
   private line: google.maps.Polyline | null = null
   private locked = false
   private targets: { panorama: HTMLElement; map: HTMLElement } | null = null
+  /** いまのラウンドで見せているパノラマ。ほかへ動いたら戻す（メモリに置くだけで、保存はしない） */
+  private roundPano: string | null = null
+  private stopKeyGuard: (() => void) | null = null
 
   constructor(options: GoogleMapProviderOptions) {
     this.bounds = options.bounds
@@ -224,8 +238,24 @@ export class GoogleMapProvider implements MapProvider {
     if (this.area) {
       this.outside = new libs.maps.Polygon({ ...OUTSIDE_STYLE, map: this.map, paths: outsidePaths(this.bounds, this.area) })
     }
-    this.panorama = new libs.streetView.StreetViewPanorama(targets.panorama, PANORAMA_OPTIONS)
+    const panorama = new libs.streetView.StreetViewPanorama(targets.panorama, PANORAMA_OPTIONS)
+    this.panorama = panorama
     this.service = new libs.streetView.StreetViewService()
+    // その場から動けないようにする。前後に動くキーは、Google の処理に届く前（キャプチャ）で止める
+    const blockMoveKeys = (event: KeyboardEvent) => {
+      if (MOVE_KEYS.has(event.key)) {
+        event.stopPropagation()
+        event.preventDefault()
+      }
+    }
+    targets.panorama.addEventListener('keydown', blockMoveKeys, true)
+    this.stopKeyGuard = () => targets.panorama.removeEventListener('keydown', blockMoveKeys, true)
+    // それでも別のパノラマへ移ったら、そのラウンドのパノラマに戻す
+    this.handles.push(
+      panorama.addListener('pano_changed', () => {
+        if (this.roundPano && panorama.getPano() !== this.roundPano) panorama.setPano(this.roundPano)
+      }),
+    )
     this.handles.push(this.map.addListener('click', (event: google.maps.MapMouseEvent) => this.handleClick(event)))
   }
 
@@ -249,6 +279,7 @@ export class GoogleMapProvider implements MapProvider {
     const heading = spot.heading ?? headingToward({ lat: found.lat(), lng: found.lng() }, spot)
 
     await this.waitForStatus(panorama, () => {
+      this.roundPano = pano
       panorama.setPano(pano)
       panorama.setPov({ heading, pitch: spot.pitch ?? 0 })
       panorama.setZoom(0)
@@ -314,6 +345,9 @@ export class GoogleMapProvider implements MapProvider {
     this.failureListeners.clear()
     this.listeners.clear()
     for (const handle of this.handles.splice(0)) handle.remove()
+    this.stopKeyGuard?.()
+    this.stopKeyGuard = null
+    this.roundPano = null
     this.removeRoundMarks()
     this.outside?.setMap(null)
     this.outside = null

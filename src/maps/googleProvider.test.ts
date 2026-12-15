@@ -85,6 +85,9 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
     getStatus() {
       return this.status
     }
+    getPano() {
+      return this.pano
+    }
     getPosition() {
       return this.position ? latLng(this.position) : null
     }
@@ -222,10 +225,42 @@ describe('GoogleMapProvider', () => {
     await expect(provider.mount(targets)).rejects.toThrow('1回だけ')
   })
 
-  it('住所・道路名・ペグマンを出さない設定で作る', async () => {
+  it('ラウンドの途中で別のパノラマへ移ったら、そのラウンドのパノラマに戻す', async () => {
+    const { provider, created } = await setup()
+    await provider.showPanorama(spot('a', 35.1, 136.1))
+    const panorama = created.panoramas[0]!
+    panorama.pano = 'somewhere-else'
+    panorama.trigger('pano_changed')
+    expect(panorama.pano).toBe('p1')
+    // 次のラウンドのパノラマに切り替えるのは戻さない
+    provider.clearRound()
+    await provider.showPanorama(spot('b', 35.2, 136.2))
+    panorama.trigger('pano_changed')
+    expect(panorama.pano).toBe('p2')
+  })
+
+  it('前後に動くキーはパノラマに届かない。見回すキーは届く', async () => {
+    const { provider, targets } = await setup()
+    const inner = document.createElement('div')
+    targets.panorama.appendChild(inner)
+    const reached: string[] = []
+    inner.addEventListener('keydown', (event) => reached.push(event.key))
+    for (const key of ['ArrowUp', 'ArrowDown', 'w', 'S', 'ArrowLeft', 'ArrowRight', '+']) {
+      inner.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    }
+    expect(reached).toEqual(['ArrowLeft', 'ArrowRight', '+'])
+    // destroy したら止めるのもやめる
+    provider.destroy()
+    inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    expect(reached).toContain('ArrowUp')
+  })
+
+  it('住所・道路名・ペグマンを出さず、パノラマの中を動けない設定で作る', async () => {
     const { created } = await setup()
     expect(created.panoramas[0]!.options).toBe(PANORAMA_OPTIONS)
     expect(PANORAMA_OPTIONS).toMatchObject({ addressControl: false, showRoadLabels: false, motionTracking: false })
+    // その場から動けない（移動の矢印・クリックで進む操作を切る）
+    expect(PANORAMA_OPTIONS).toMatchObject({ linksControl: false, clickToGo: false })
     expect(created.maps[0]!.options).toMatchObject(MAP_OPTIONS)
     expect(MAP_OPTIONS).toMatchObject({ streetViewControl: false, gestureHandling: 'greedy' })
   })
