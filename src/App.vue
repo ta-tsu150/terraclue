@@ -1,23 +1,23 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import BrandMark from './components/BrandMark.vue'
 import FinalScreen from './components/FinalScreen.vue'
 import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import IntroOverlay from './components/IntroOverlay.vue'
-import { useGame, type SpotSource } from './composables/useGame'
+import { useGame } from './composables/useGame'
+import { useRegionTheme } from './composables/useRegionTheme'
 import type { PlayLimit } from './game/playLimit'
-import type { MapProvider } from './game/provider'
-import type { GameOptions } from './game/session'
+import { regionLabel, type RegionChoice } from './game/setup'
 
 const props = defineProps<{
-  /** 1ゲームごとに新しく作る地図サービス（デモ版か Google 版） */
-  createProvider: () => MapProvider
-  /** 出題地点。決まった一覧か、ゲームのたびに作る関数（ランダム出題） */
-  spots: SpotSource
-  regionName: string
+  /** ホームで選べる出題地域（1つ以上）。地図サービス・地点・採点を地域ごとに持つ */
+  regions: readonly RegionChoice[]
+  /** 最初に選ばれている地域。省略すると先頭 */
+  initialRegionId?: string
   isDemo: boolean
-  options?: GameOptions
+  /** 1ゲームのラウンド数。省略すると5 */
+  rounds?: number
   /** 1日に遊べるゲーム数の上限。課金のないデモ版では渡さない */
   playLimit?: PlayLimit | null
   /** 地図以外に使ったデータの出典（ホームに出す） */
@@ -32,10 +32,23 @@ const props = defineProps<{
 const introVisible = ref(props.showIntro ?? false)
 const screensVisible = ref(!introVisible.value)
 
-// props は起動時に main.ts から1回だけ渡され、途中で変わらない
-const game = useGame(props.createProvider, props.spots, props.options, {
+const selectedRegionId = ref(
+  props.regions.some((region) => region.id === props.initialRegionId) ? props.initialRegionId! : props.regions[0]!.id,
+)
+const selectedRegion = computed(
+  () => props.regions.find((region) => region.id === selectedRegionId.value) ?? props.regions[0]!,
+)
+const selectedRegionLabel = computed(() => regionLabel(selectedRegion.value))
+
+// 地域を選ぶと、ページ全体のテーマの色が変わる
+useRegionTheme(computed(() => selectedRegion.value.theme))
+
+// ゲームを始めるたびに、そのとき選ばれている地域の地図サービス・地点・採点を使う。
+// 地域を選べるのはホームだけなので、ゲームの途中で地域は変わらない
+const game = useGame(() => selectedRegion.value, {
   playLimit: props.playLimit,
   roundIntroMs: props.roundIntroMs,
+  rounds: props.rounds,
 })
 const { phase, playsLeft, roundNumber, hasGuess, lastResult, totalScore, isLastRound, results, errorMessage } = game
 
@@ -54,7 +67,8 @@ onBeforeUnmount(() => game.dispose())
   >
     <HomeScreen
       v-if="screensVisible && phase === 'home'"
-      :region-name="props.regionName"
+      v-model:region-id="selectedRegionId"
+      :regions="props.regions"
       :rounds="game.rounds"
       :is-demo="props.isDemo"
       :plays-left="playsLeft"
@@ -81,6 +95,7 @@ onBeforeUnmount(() => game.dispose())
       :results="results"
       :rounds="game.rounds"
       :total-score="totalScore"
+      :region-label="selectedRegionLabel"
       @replay="game.requestStart"
       @home="game.backHome"
     />

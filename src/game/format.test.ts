@@ -32,6 +32,11 @@ describe('buildShareText', () => {
     expect(text).toBe(['TerraClue 6,839 / 10,000', 'R1 5,000点（0 m）', 'R2 1,839点（1.0 km）'].join('\n'))
   })
 
+  it('地域を渡すと、題に地域名を入れる', () => {
+    const text = buildShareText([result(5_000, 0)], 1, '三重県 川越町')
+    expect(text.split('\n')[0]).toBe('TerraClue（三重県 川越町） 5,000 / 5,000')
+  })
+
   it('座標を含めない', () => {
     const text = buildShareText([{ ...result(100, 50), answer: { lat: 35.123456, lng: 139.654321 } }], 1)
     expect(text).not.toContain('35.12')

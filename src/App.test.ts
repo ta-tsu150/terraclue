@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { FakeMapProvider } from './game/fakeProvider'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
+import type { RegionChoice } from './game/setup'
 import type { Spot } from './game/spots'
 
 const spots: Spot[] = Array.from({ length: 6 }, (_, i) => ({
@@ -14,19 +15,33 @@ const spots: Spot[] = Array.from({ length: 6 }, (_, i) => ({
   enabled: true,
 }))
 
+/** 出題地域が1つだけのとき（デモ版と同じ形） */
+function testRegion(overrides: Partial<RegionChoice> = {}): RegionChoice {
+  return {
+    id: 'test',
+    name: 'テスト地域',
+    createProvider: () => new FakeMapProvider(),
+    spots,
+    options: { random: () => 0 },
+    ...overrides,
+  }
+}
+
 function setup(rounds = 2, playLimit: PlayLimit | null = null) {
   const providers: FakeMapProvider[] = []
   const wrapper = mount(App, {
     props: {
-      createProvider: () => {
-        const provider = new FakeMapProvider()
-        providers.push(provider)
-        return provider
-      },
-      spots,
-      regionName: 'テスト地域',
+      regions: [
+        testRegion({
+          createProvider: () => {
+            const provider = new FakeMapProvider()
+            providers.push(provider)
+            return provider
+          },
+        }),
+      ],
       isDemo: false,
-      options: { rounds, random: () => 0 },
+      rounds,
       playLimit,
     },
   })
@@ -170,7 +185,7 @@ describe('App', () => {
     vi.useFakeTimers()
     try {
       const wrapper = mount(App, {
-        props: { createProvider: () => new FakeMapProvider(), spots, regionName: 'テスト地域', isDemo: false, showIntro: true },
+        props: { regions: [testRegion()], isDemo: false, showIntro: true },
       })
       expect(wrapper.find('.intro').exists()).toBe(true)
       expect(wrapper.text()).not.toContain('はじめる')
@@ -189,7 +204,7 @@ describe('App', () => {
     vi.useFakeTimers()
     try {
       const wrapper = mount(App, {
-        props: { createProvider: () => new FakeMapProvider(), spots, regionName: 'テスト地域', isDemo: false, roundIntroMs: 900 },
+        props: { regions: [testRegion()], isDemo: false, roundIntroMs: 900 },
       })
       await button(wrapper, 'はじめる').trigger('click')
       await flushPromises()
@@ -216,14 +231,16 @@ describe('App', () => {
     let made = 0
     const wrapper = mount(App, {
       props: {
-        createProvider: () => new FakeMapProvider(),
-        spots: () => {
-          made += 1
-          return spots
-        },
-        regionName: 'テスト地域',
+        regions: [
+          testRegion({
+            spots: () => {
+              made += 1
+              return spots
+            },
+          }),
+        ],
         isDemo: false,
-        options: { rounds: 1, random: () => 0 },
+        rounds: 1,
       },
     })
     expect(made).toBe(0)
@@ -242,5 +259,115 @@ describe('App', () => {
     await flushPromises()
     await button(wrapper, 'やめる').trigger('click')
     expect(wrapper.text()).toContain('はじめる')
+  })
+
+  describe('出題地域を選ぶ', () => {
+    function setupRegions() {
+      const made: string[] = []
+      const providers: FakeMapProvider[] = []
+      const region = (id: string, name: string, light: string, dark: string): RegionChoice => ({
+        id,
+        prefecture: '三重県',
+        name,
+        theme: { light, dark },
+        createProvider: () => {
+          made.push(id)
+          const provider = new FakeMapProvider()
+          providers.push(provider)
+          return provider
+        },
+        spots,
+        options: { random: () => 0, scaleMeters: id === 'b' ? 600 : 3_000 },
+      })
+      const wrapper = mount(App, {
+        attachTo: document.body,
+        props: {
+          regions: [region('a', '桑名市', '#8e3f8f', '#d78ad8'), region('b', '川越町', '#1f74b0', '#55b4f2'), region('c', '四日市市', '#e0562a', '#ff7342')],
+          initialRegionId: 'b',
+          isDemo: false,
+          rounds: 1,
+        },
+      })
+      return { wrapper, made, providers }
+    }
+
+    const root = document.documentElement
+    const radios = (wrapper: ReturnType<typeof setupRegions>['wrapper']) => wrapper.findAll('[role="radio"]')
+
+    it('地域が2つ以上なら横に並べ、最初は指定の地域。テーマの色もその地域になる', () => {
+      const { wrapper } = setupRegions()
+      expect(wrapper.find('[role="radiogroup"]').exists()).toBe(true)
+      expect(radios(wrapper).map((r) => r.text())).toEqual(['三重県桑名市', '三重県川越町', '三重県四日市市'])
+      expect(radios(wrapper).map((r) => r.attributes('aria-checked'))).toEqual(['false', 'true', 'false'])
+      expect(root.style.getPropertyValue('--theme-light')).toBe('#1f74b0')
+      expect(root.style.getPropertyValue('--theme-dark')).toBe('#55b4f2')
+      wrapper.unmount()
+    })
+
+    it('別の地域を選ぶとテーマの色が変わり、その地域でゲームが始まる。結果の文に地域名が入る', async () => {
+      const { wrapper, made } = setupRegions()
+      await radios(wrapper)[0]!.trigger('click')
+      expect(radios(wrapper)[0]!.attributes('aria-checked')).toBe('true')
+      expect(root.style.getPropertyValue('--theme-light')).toBe('#8e3f8f')
+
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      expect(made).toEqual(['a'])
+      await button(wrapper, 'やめる').trigger('click')
+
+      // ホームに戻っても、選んだ地域のまま
+      expect(radios(wrapper)[0]!.attributes('aria-checked')).toBe('true')
+      wrapper.unmount()
+      // 片付けたら、テーマの色を消す
+      expect(root.style.getPropertyValue('--theme-light')).toBe('')
+    })
+
+    it('キーボードの矢印でも選べる。端より先には進まない', async () => {
+      const { wrapper } = setupRegions()
+      const group = wrapper.get('[role="radiogroup"]')
+      await group.trigger('keydown', { key: 'ArrowRight' })
+      expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
+      await group.trigger('keydown', { key: 'ArrowRight' })
+      expect(radios(wrapper)[2]!.attributes('aria-checked')).toBe('true')
+      await group.trigger('keydown', { key: 'Home' })
+      expect(radios(wrapper)[0]!.attributes('aria-checked')).toBe('true')
+      expect(wrapper.get('button[aria-label="前の地域"]').attributes('disabled')).toBeDefined()
+      await wrapper.get('button[aria-label="次の地域"]').trigger('click')
+      expect(radios(wrapper)[1]!.attributes('aria-checked')).toBe('true')
+      wrapper.unmount()
+    })
+
+    it('最後まで遊ぶと、結果と結果の文に地域名が出る。採点はその地域の尺度', async () => {
+      const { wrapper, providers } = setupRegions()
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      const provider = providers[0]!
+      const answer = provider.shown[0]!
+      // 川越町の尺度は 600m。北に約600m（緯度 0.0054 度）外すと、1,839点前後
+      provider.placeGuess({ lat: answer.lat + 0.0054, lng: answer.lng })
+      await flushPromises()
+      await button(wrapper, '回答する').trigger('click')
+      expect(wrapper.text()).toMatch(/1,8\d\d点/)
+      await button(wrapper, '最終結果へ').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.final__region').text()).toBe('三重県 川越町')
+      const writeText = vi.fn<(text: string) => Promise<void>>(async () => {})
+      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+      try {
+        await button(wrapper, '結果をコピー').trigger('click')
+        await flushPromises()
+        expect(String(writeText.mock.calls[0]?.[0]).split('\n')[0]).toMatch(/^TerraClue（三重県 川越町） /)
+      } finally {
+        vi.unstubAllGlobals()
+      }
+      wrapper.unmount()
+    })
+
+    it('地域が1つだけ（デモ版）なら選ぶ欄は出さず、テーマの色も渡さない', () => {
+      const { wrapper } = setup()
+      expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('テスト地域')
+      expect(root.style.getPropertyValue('--theme-light')).toBe('')
+    })
   })
 })

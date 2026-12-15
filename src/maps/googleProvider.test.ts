@@ -121,9 +121,9 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
   }
 
   class FakePolygon {
-    options: { paths: LatLng[][]; clickable: boolean }
+    options: { paths: LatLng[][]; clickable: boolean; strokeColor?: string }
     map: unknown
-    constructor(options: { paths: LatLng[][]; clickable: boolean; map: unknown }) {
+    constructor(options: { paths: LatLng[][]; clickable: boolean; strokeColor?: string; map: unknown }) {
       this.options = options
       this.map = options.map
       created.polygons.push(this)
@@ -374,6 +374,20 @@ describe('GoogleMapProvider', () => {
     expect(fake.created.panoramas).toHaveLength(0)
   })
 
+  it('境界の線は、渡した色（地域のテーマの色）で描く', async () => {
+    const fake = createFakeGoogle({})
+    const area = [[{ lat: 35, lng: 136 }, { lat: 35, lng: 137 }, { lat: 36, lng: 136 }]]
+    const provider = new GoogleMapProvider({
+      bounds,
+      area,
+      outlineColor: '#1f74b0',
+      load: async () => fake.libs,
+      onAuthFailure: () => () => {},
+    })
+    await provider.mount({ panorama: document.createElement('div'), map: document.createElement('div') })
+    expect(fake.created.polygons[0]!.options.strokeColor).toBe('#1f74b0')
+  })
+
   it('出題地域の形を渡すと、外をグレーで覆い、外には回答できない', async () => {
     const fake = createFakeGoogle({})
     // 範囲の左下の三角形だけが出題地域
@@ -389,6 +403,8 @@ describe('GoogleMapProvider', () => {
 
     const outside = fake.created.polygons[0]!
     expect(outside.options.clickable).toBe(false)
+    // 線の色を渡さなければ、いつもの橙
+    expect(outside.options.strokeColor).toBe('#e0562a')
     // 大きな四角形と、くり抜く出題地域の2つの輪
     expect(outside.options.paths).toHaveLength(2)
 

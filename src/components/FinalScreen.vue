@@ -11,6 +11,8 @@ const props = defineProps<{
   results: readonly RoundResult[]
   rounds: number
   totalScore: number
+  /** 遊んだ地域（「三重県 川越町」）。結果の文に入れる */
+  regionLabel?: string
 }>()
 
 const emit = defineEmits<{ replay: []; home: [] }>()
@@ -20,7 +22,7 @@ const rank = computed(() => rankFor(props.totalScore, maxScore.value))
 const shownTotal = useCountUp(computed(() => props.totalScore), 1200)
 
 const copyMessage = ref('')
-const shareText = computed(() => buildShareText(props.results, props.rounds))
+const shareText = computed(() => buildShareText(props.results, props.rounds, props.regionLabel))
 
 async function copyResult(): Promise<void> {
   try {
@@ -39,6 +41,12 @@ async function copyResult(): Promise<void> {
       <h1 class="final__title">
         結果
       </h1>
+      <p
+        v-if="props.regionLabel"
+        class="final__region"
+      >
+        {{ props.regionLabel }}
+      </p>
       <div class="final__card">
         <p class="final__rank">
           {{ rank.title }}
@@ -152,6 +160,12 @@ async function copyResult(): Promise<void> {
   font-size: 1rem;
   letter-spacing: 0.3em;
   color: var(--text);
+}
+
+.final__region {
+  margin: -0.5rem 0 0;
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .final__card {

@@ -2,18 +2,32 @@
  * TerraClue の見た目の土台。
  * 地形図（等高線）と、地図の現在地のピンをモチーフにする。
  * 明るい画面は紙の地図、暗い画面は夜の地形図のイメージ。
+ *
+ * 差し色（--accent）は、ホームで選んだ地域のテーマの色。App が :root に --theme-light / --theme-dark を渡す
+ * （useRegionTheme）。渡されないとき（デモ版）は、いつもの橙。
+ * 背景と等高線にも差し色を少し混ぜて、地域を変えたことが分かるようにする。
  */
+
+/* 差し色を色として登録して、地域を変えたときに滑らかに移り変わるようにする */
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e0562a;
+}
+
 :root {
-  --bg: #f4f0e4;
+  --paper: #f4f0e4;
   --surface: #fffdf6;
   --surface-2: #ece6d4;
   --border: #ddd5bf;
   --text: #4f564f;
   --text-h: #16221c;
-  --contour: #c9bd9a;
-  --accent: #e0562a;
+  --contour-base: #c9bd9a;
+  --accent: var(--theme-light, #e0562a);
   --accent-text: #fff;
-  --accent-soft: rgb(224 86 42 / 0.12);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --bg: color-mix(in srgb, var(--accent) 7%, var(--paper));
+  --contour: color-mix(in srgb, var(--accent) 22%, var(--contour-base));
   --forest: #1f6f5c;
   --shadow: 0 10px 30px rgb(40 34 20 / 0.12);
 
@@ -27,20 +41,23 @@
   color: var(--text);
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
+  transition: --accent 0.6s var(--ease-out);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0e1613;
+    --paper: #0e1613;
     --surface: #15201c;
     --surface-2: #1c2a25;
     --border: #273630;
     --text: #a7b4ad;
     --text-h: #eef3ee;
-    --contour: #2b3d36;
-    --accent: #ff7342;
+    --contour-base: #2b3d36;
+    --accent: var(--theme-dark, #ff7342);
     --accent-text: #1a0d06;
-    --accent-soft: rgb(255 115 66 / 0.14);
+    --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+    --bg: color-mix(in srgb, var(--accent) 6%, var(--paper));
+    --contour: color-mix(in srgb, var(--accent) 18%, var(--contour-base));
     --forest: #45c095;
     --shadow: 0 10px 30px rgb(0 0 0 / 0.35);
   }

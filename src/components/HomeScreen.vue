@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { formatScore } from '../game/format'
 import { MAX_ROUND_SCORE } from '../game/scoring'
+import { computed } from 'vue'
+import { regionLabel, type RegionChoice } from '../game/setup'
 import BrandMark from './BrandMark.vue'
+import RegionPicker from './RegionPicker.vue'
 import TopoBackdrop from './TopoBackdrop.vue'
 
 const props = defineProps<{
-  regionName: string
+  /** 選べる出題地域。2つ以上あれば横スクロールで選べる */
+  regions: readonly Pick<RegionChoice, 'id' | 'prefecture' | 'name' | 'theme'>[]
+  regionId: string
   rounds: number
   isDemo: boolean
   /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
@@ -15,7 +20,9 @@ const props = defineProps<{
   credits: readonly string[]
 }>()
 
-const emit = defineEmits<{ start: [] }>()
+const emit = defineEmits<{ start: []; 'update:regionId': [id: string] }>()
+
+const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]! : null))
 </script>
 
 <template>
@@ -33,7 +40,16 @@ const emit = defineEmits<{ start: [] }>()
         地元の土地勘、ためしてみよう。
       </p>
 
-      <p class="home__region">
+      <RegionPicker
+        v-if="!onlyRegion"
+        :regions="props.regions"
+        :model-value="props.regionId"
+        @update:model-value="emit('update:regionId', $event)"
+      />
+      <p
+        v-else
+        class="home__region"
+      >
         <svg
           viewBox="0 0 24 24"
           width="16"
@@ -46,7 +62,7 @@ const emit = defineEmits<{ start: [] }>()
           />
         </svg>
         <span class="sr-only">地域</span>
-        {{ props.regionName }}
+        {{ regionLabel(onlyRegion) }}
       </p>
 
       <dl class="home__rules">
@@ -120,6 +136,7 @@ const emit = defineEmits<{ start: [] }>()
 .home__inner {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 1.25rem;
   width: min(100%, 30rem);

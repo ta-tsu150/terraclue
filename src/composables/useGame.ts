@@ -1,8 +1,7 @@
 import { computed, markRaw, ref, shallowRef } from 'vue'
 import type { PlayLimit } from '../game/playLimit'
-import type { MapProvider } from '../game/provider'
-import { GameSession, type GameOptions, type RoundResult } from '../game/session'
-import type { Spot } from '../game/spots'
+import { GameSession, type RoundResult } from '../game/session'
+import type { GameSetup } from '../game/setup'
 
 /**
  * 画面の状態。開発資料 7.3 の「ゲーム開始前／ロード中／回答中／ラウンド結果／最終結果／エラー」に対応する。
@@ -15,23 +14,19 @@ export type GamePhase = 'home' | 'loading' | 'guessing' | 'roundResult' | 'final
  * 地図とパノラマは begin のときに1回だけ作り（MapProvider.mount）、ラウンドをまたいで使い回す。
  * 新しいゲームを始めるたびに provider も作り直すので、Google 版では1ゲームにつき地図1回・パノラマ1回の課金になる。
  *
+ * getSetup は、ゲームを始めるたびに呼ぶ。ホームで選ばれている地域の地図サービス・地点・採点を返す。
+ *
  * playLimit を渡すと、1日に遊べるゲーム数を数える（地図を作る begin のときに1ゲームと数える）。
  * roundIntroMs を渡すと、各ラウンドの読み込み画面（「ROUND 2 / 5」）を少なくともその時間は見せる。
+ * rounds は1ゲームのラウンド数（どの地域でも同じ。省略すると5）。
  */
 export interface GameExtras {
   playLimit?: PlayLimit | null
   roundIntroMs?: number
+  rounds?: number
 }
 
-/** 出題地点。決まった一覧か、ゲームのたびに作る関数（ランダム出題） */
-export type SpotSource = readonly Spot[] | (() => readonly Spot[])
-
-export function useGame(
-  createProvider: () => MapProvider,
-  spots: SpotSource,
-  options: GameOptions = {},
-  extras: GameExtras = {},
-) {
+export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
   const playLimit = extras.playLimit ?? null
   const roundIntroMs = extras.roundIntroMs ?? 0
   const phase = ref<GamePhase>('home')
@@ -39,7 +34,7 @@ export function useGame(
   const hasGuess = ref(false)
   const results = shallowRef<readonly RoundResult[]>([])
   const errorMessage = ref('')
-  const rounds = options.rounds ?? 5
+  const rounds = extras.rounds ?? 5
 
   /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
   const playsLeft = ref<number | null>(playLimit?.remaining() ?? null)
@@ -78,9 +73,10 @@ export function useGame(
     }
     refreshPlaysLeft()
     try {
-      const provider = markRaw(createProvider())
-      const list = typeof spots === 'function' ? spots() : spots
-      session = markRaw(new GameSession(provider, list, options))
+      const setup = getSetup()
+      const provider = markRaw(setup.createProvider())
+      const list = typeof setup.spots === 'function' ? setup.spots() : setup.spots
+      session = markRaw(new GameSession(provider, list, { ...setup.options, rounds }))
       stopGuessListener = provider.onGuess(() => {
         if (phase.value === 'guessing') hasGuess.value = true
       })

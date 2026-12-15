@@ -26,6 +26,8 @@ export interface GoogleMapProviderOptions {
    * 省略すると、範囲（bounds）の外も含めてどこにでも回答できる。
    */
   area?: readonly (readonly LatLng[])[]
+  /** 境界の線の色（地域のテーマの色）。省略するといつもの橙 */
+  outlineColor?: string
   /** Maps JavaScript API の読み込み。テストではフェイクを渡す */
   load?: () => Promise<GoogleLibraries>
   /** 地点の座標から、この半径（m）の中で一番近い屋外のパノラマを探す */
@@ -88,12 +90,14 @@ function headingToward(from: LatLng, spot: LatLng): number {
   return haversineDistanceMeters(from, spot) < FACE_SPOT_MIN_METERS ? 0 : Math.round(initialBearingDegrees(from, spot))
 }
 
-/** 出題範囲の外の見せ方。外を薄いグレーで覆い、境界を差し色の線で描く */
+const DEFAULT_OUTLINE_COLOR = '#e0562a'
+
+/** 出題範囲の外の見せ方。外を薄いグレーで覆い、境界を差し色（地域のテーマの色）の線で描く */
 const OUTSIDE_STYLE: google.maps.PolygonOptions = {
   clickable: false,
   fillColor: '#4a4a4a',
   fillOpacity: 0.38,
-  strokeColor: '#e0562a',
+  strokeColor: DEFAULT_OUTLINE_COLOR,
   strokeOpacity: 0.9,
   strokeWeight: 2,
 }
@@ -185,6 +189,7 @@ export class GoogleMapProvider implements MapProvider {
   private outside: google.maps.Polygon | null = null
   private readonly load: () => Promise<GoogleLibraries>
   private readonly searchRadiusMeters: number
+  private readonly outlineColor: string
   private readonly statusTimeoutMs: number
   private readonly subscribeAuth: (listener: () => void) => () => void
   private readonly failureListeners = new Set<(error: Error) => void>()
@@ -212,6 +217,7 @@ export class GoogleMapProvider implements MapProvider {
     this.area = options.area ?? null
     this.load = options.load ?? loadMapsLibraries
     this.searchRadiusMeters = options.searchRadiusMeters ?? 50
+    this.outlineColor = options.outlineColor ?? DEFAULT_OUTLINE_COLOR
     this.statusTimeoutMs = options.statusTimeoutMs ?? 8_000
     this.subscribeAuth = options.onAuthFailure ?? subscribeAuthFailure
   }
@@ -236,7 +242,12 @@ export class GoogleMapProvider implements MapProvider {
     })
     this.map.fitBounds(this.bounds, 0)
     if (this.area) {
-      this.outside = new libs.maps.Polygon({ ...OUTSIDE_STYLE, map: this.map, paths: outsidePaths(this.bounds, this.area) })
+      this.outside = new libs.maps.Polygon({
+        ...OUTSIDE_STYLE,
+        strokeColor: this.outlineColor,
+        map: this.map,
+        paths: outsidePaths(this.bounds, this.area),
+      })
     }
     const panorama = new libs.streetView.StreetViewPanorama(targets.panorama, PANORAMA_OPTIONS)
     this.panorama = panorama

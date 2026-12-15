@@ -15,10 +15,11 @@ export function formatScore(score: number): string {
 /**
  * 友人に送るための結果のテキスト。正解の座標は入れない（まだ遊んでいない人への答えになるため）。
  */
-export function buildShareText(results: readonly RoundResult[], rounds: number): string {
+export function buildShareText(results: readonly RoundResult[], rounds: number, region?: string): string {
   const total = results.reduce((sum, result) => sum + result.score, 0)
   const lines = results.map(
     (result, index) => `R${index + 1} ${formatScore(result.score)}点（${formatDistance(result.distanceMeters)}）`,
   )
-  return [`TerraClue ${formatScore(total)} / ${formatScore(MAX_ROUND_SCORE * rounds)}`, ...lines].join('\n')
+  const title = region ? `TerraClue（${region}）` : 'TerraClue'
+  return [`${title} ${formatScore(total)} / ${formatScore(MAX_ROUND_SCORE * rounds)}`, ...lines].join('\n')
 }

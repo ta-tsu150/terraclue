@@ -1,7 +1,7 @@
 import type { LatLng } from '../game/geo'
 
 /**
- * 四日市市の境界（外周）。地図で出題範囲の外をグレーにし、範囲の外に回答できないようにするのに使う。
+ * 四日市市（三重県）の境界（外周）。地図で出題範囲の外をグレーにし、範囲の外に回答できないようにするのに使う。
  *
  * 出典：© OpenStreetMap contributors（ODbL 1.0）。relation 4538624 を Nominatim の polygon_geojson で取得し、
  * 約 0.0008 度（数十 m）で間引いた（2026-12-14）。このファイルのデータは ODbL のもとで扱う。
@@ -48,6 +48,3 @@ const RING: readonly (readonly [number, number])[] = [
 ]
 
 export const YOKKAICHI_AREA: readonly (readonly LatLng[])[] = [RING.map(([lat, lng]) => ({ lat, lng }))]
-
-/** 地図に出す出典の表示 */
-export const YOKKAICHI_AREA_CREDIT = '市の境界：© OpenStreetMap contributors'
