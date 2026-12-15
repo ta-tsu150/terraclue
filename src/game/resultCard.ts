@@ -113,7 +113,7 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width:
 }
 
 /** TerraClue の印（BrandMark.vue と同じ形）。幅 48・高さ 60 の座標で描く */
-function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string) {
+export function drawBrandMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string) {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(size / 48, size / 48)
@@ -183,19 +183,26 @@ function strokeShape(ctx: CanvasRenderingContext2D, area: Ring[], land: Ring[] |
   }
 }
 
-/** 市町の形。まわりに、形を広げた線を何本か引いて等高線に見立てる */
-function drawOutline(ctx: CanvasRenderingContext2D, data: ResultCardData, box: Box) {
-  if (!data.outline) {
-    drawBrandMark(ctx, CARD_WIDTH / 2 - 110, box.y + (box.height - 275) / 2, 220, data.color)
-    return
-  }
-  const { bounds } = data.outline
-  const { rings: area, frame } = fitOutline(data.outline.area, bounds, box)
-  const land = data.outline.land ? fitOutline(data.outline.land, bounds, box).rings : null
+/**
+ * 市町の形を箱の中に描く（地域の色で塗って縁取る）。陸を渡すと、境界と陸の重なりだけを描く。
+ * contours を true にすると、まわりに形を広げた線を何本か引いて等高線に見立てる。
+ * 結果カードと、リンクのプレビュー画像（src/dev/ogp.ts）で使う。
+ */
+export function drawRegionShape(
+  ctx: CanvasRenderingContext2D,
+  outline: { area: readonly (readonly LatLng[])[]; land?: readonly (readonly LatLng[])[]; bounds: Bounds },
+  box: Box,
+  color: string,
+  options: { contours?: boolean; lineWidth?: number } = {},
+): void {
+  const { bounds } = outline
+  const { rings: area, frame } = fitOutline(outline.area, bounds, box)
+  const land = outline.land ? fitOutline(outline.land, bounds, box).rings : null
   const cx = frame.x + frame.width / 2
   const cy = frame.y + frame.height / 2
-  const contour = mixColor(data.color, '#c9bd9a', 0.25)
-  for (const [i, scale] of [1.14, 1.3, 1.48, 1.7].entries()) {
+  const contour = mixColor(color, '#c9bd9a', 0.25)
+  const scales = options.contours ? [1.14, 1.3, 1.48, 1.7] : []
+  for (const [i, scale] of scales.entries()) {
     ctx.save()
     ctx.translate(cx, cy)
     ctx.scale(scale, scale)
@@ -208,11 +215,20 @@ function drawOutline(ctx: CanvasRenderingContext2D, data: ResultCardData, box: B
   }
   ctx.save()
   clipToShape(ctx, area, land)
-  ctx.fillStyle = mixColor(data.color, PAPER, 0.2)
+  ctx.fillStyle = mixColor(color, PAPER, 0.2)
   ctx.fillRect(box.x - box.width, box.y - box.height, box.width * 3, box.height * 3)
-  ctx.strokeStyle = data.color
-  strokeShape(ctx, area, land, 6)
+  ctx.strokeStyle = color
+  strokeShape(ctx, area, land, options.lineWidth ?? 6)
   ctx.restore()
+}
+
+/** カードの市町の形。形がない地域（デモ版）では、代わりに TerraClue の印を大きく描く */
+function drawOutline(ctx: CanvasRenderingContext2D, data: ResultCardData, box: Box) {
+  if (!data.outline) {
+    drawBrandMark(ctx, CARD_WIDTH / 2 - 110, box.y + (box.height - 275) / 2, 220, data.color)
+    return
+  }
+  drawRegionShape(ctx, data.outline, box, data.color, { contours: true })
 }
 
 /** カードを描く。ctx は CARD_WIDTH × CARD_HEIGHT の Canvas のもの */
