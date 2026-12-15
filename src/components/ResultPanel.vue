@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useCountUp } from '../composables/useCountUp'
 import { formatDistance, formatScore } from '../game/format'
+import { formatResetTime } from '../game/playLimit'
 import { rankFor } from '../game/rank'
 import { MAX_ROUND_SCORE } from '../game/scoring'
 import type { RoundResult } from '../game/session'
@@ -22,9 +23,18 @@ const props = defineProps<{
   reviewIndex: number
   /** 地図に全ラウンドを映しているか */
   reviewOverview: boolean
+  /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
+  playsLeft?: number | null
+  dailyLimit?: number | null
+  /** 上限まで遊んだとき、次に遊べるようになる時刻 */
+  playsResetAt?: Date | null
 }>()
 
 const emit = defineEmits<{ replay: []; home: []; select: [index: number]; overview: [] }>()
+
+/** 今日の分を遊びきったか。そのときは「もう一度遊ぶ」の代わりに、また遊べる時刻を出す */
+const outOfPlays = computed(() => props.playsLeft === 0)
+const resetLabel = computed(() => (props.playsResetAt ? formatResetTime(props.playsResetAt, new Date()) : null))
 
 const maxScore = computed(() => MAX_ROUND_SCORE * props.rounds)
 const rank = computed(() => rankFor(props.totalScore, maxScore.value))
@@ -122,8 +132,18 @@ const cardOpen = ref(false)
       </a>
     </section>
 
+    <p
+      v-if="outOfPlays"
+      class="result__limit"
+      role="status"
+    >
+      今日の {{ props.dailyLimit }} ゲームはこれでおしまい！<br>
+      これ以上は開発者のお財布が泣いちゃうので、<strong>{{ resetLabel ?? '明日' }}</strong> からまた遊んでね。
+    </p>
+
     <div class="result__actions">
       <button
+        v-if="!outOfPlays"
         class="button button--primary"
         type="button"
         @click="emit('replay')"
@@ -386,6 +406,21 @@ const cardOpen = ref(false)
 }
 
 /* ---------- ボタン ---------- */
+
+.result__limit {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 0.9rem;
+  text-align: center;
+  background: var(--bg);
+}
+
+.result__limit strong {
+  color: var(--accent);
+  white-space: nowrap;
+}
 
 .result__actions {
   display: flex;

@@ -59,6 +59,7 @@ const game = useGame(() => selectedRegion.value, {
 const {
   phase,
   playsLeft,
+  playsResetAt,
   roundNumber,
   hasGuess,
   lastResult,
@@ -110,6 +111,7 @@ function start(): void {
       :is-demo="props.isDemo"
       :plays-left="playsLeft"
       :daily-limit="game.dailyLimit"
+      :plays-reset-at="playsResetAt"
       :credits="props.credits ?? []"
       :show-terms="!!props.termsConsent"
       @start="start"
@@ -142,6 +144,9 @@ function start(): void {
           :region="selectedRegion"
           :review-index="reviewIndex"
           :review-overview="reviewOverview"
+          :plays-left="playsLeft"
+          :daily-limit="game.dailyLimit"
+          :plays-reset-at="playsResetAt"
           @select="game.selectReview"
           @overview="game.showReviewOverview"
           @replay="start"

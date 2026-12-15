@@ -175,12 +175,42 @@ describe('App', () => {
     await button(wrapper, '最終結果へ').trigger('click')
     await flushPromises()
 
-    // 「もう一度遊ぶ」はホームに戻るだけで、新しい地図は作らない
-    await button(wrapper, 'もう一度遊ぶ').trigger('click')
+    // 最終結果では「もう一度遊ぶ」の代わりに、また遊べる時刻を出す
+    expect(wrapper.findAll('button').some((b) => b.text() === 'もう一度遊ぶ')).toBe(false)
+    expect(wrapper.get('.result__limit').text()).toContain('今日の 2 ゲームはこれでおしまい')
+    expect(wrapper.get('.result__limit').text()).toContain('開発者のお財布')
+
+    // ホームでも止まって、新しい地図は作らない
+    await button(wrapper, 'ホームへ').trigger('click')
     await flushPromises()
     expect(providers).toHaveLength(2)
-    expect(wrapper.text()).toContain('今日の分（1日 2 ゲーム）は遊び終わりました')
+    expect(wrapper.text()).toContain('今日はここまで')
+    expect(wrapper.text()).toContain('地図の代金を開発者が払う')
     expect(button(wrapper, 'はじめる').attributes('disabled')).toBeDefined()
+  })
+
+  it('上限まで遊んだあと、回数が戻る時刻を過ぎると、開いたままでもまた遊べる', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-12-15T16:00:00+09:00'))
+      const data = new Map([['terraclue:plays', JSON.stringify({ day: '2026-12-14', count: 1 })]])
+      const playLimit = createPlayLimit({
+        limit: 1,
+        storage: { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => void data.set(key, value) },
+      })
+      const { wrapper } = setup(1, playLimit)
+      expect(wrapper.text()).toContain('今日はここまで')
+      expect(button(wrapper, 'はじめる').attributes('disabled')).toBeDefined()
+
+      // 日本時間の17:00（冬）で戻る
+      vi.advanceTimersByTime(60 * 60 * 1000 + 1000)
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('今日はここまで')
+      expect(wrapper.text()).toContain('今日はあと 1 ゲーム遊べます')
+      expect(button(wrapper, 'はじめる').attributes('disabled')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('デモ版では回数を数えず、表示もしない', () => {

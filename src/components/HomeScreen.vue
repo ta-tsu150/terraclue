@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { formatScore } from '../game/format'
+import { formatResetTime } from '../game/playLimit'
 import { MAX_ROUND_SCORE } from '../game/scoring'
 import { computed } from 'vue'
 import { regionLabel, type RegionChoice } from '../game/setup'
@@ -16,6 +17,8 @@ const props = defineProps<{
   /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
   playsLeft: number | null
   dailyLimit: number | null
+  /** 上限まで遊んだとき、次に遊べるようになる時刻 */
+  playsResetAt?: Date | null
   /** 地図以外に使ったデータの出典 */
   credits: readonly string[]
   /** 「利用規約・クレジット」を出すか */
@@ -24,6 +27,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ start: []; terms: []; 'update:regionId': [id: string] }>()
 
+const resetLabel = computed(() => (props.playsResetAt ? formatResetTime(props.playsResetAt, new Date()) : null))
 const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]! : null))
 </script>
 
@@ -88,14 +92,21 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
       >
         いまはデモ表示です。風景の代わりに色の板が出ます。地図の方眼のどこかが正解です。
       </p>
-      <p
+      <div
         v-if="props.playsLeft === 0"
-        class="home__notice"
+        class="home__notice home__limit"
         role="status"
       >
-        今日の分（1日 {{ props.dailyLimit }} ゲーム）は遊び終わりました。<br>
-        日本時間の 17:00（夏の間は 16:00）を過ぎると、また遊べます。
-      </p>
+        <p class="home__limit-title">
+          今日はここまで！
+        </p>
+        <p>
+          今日の {{ props.dailyLimit }} ゲームを遊びきりました。これ以上遊ぶと、地図の代金を開発者が払うことになっちゃうので、今日はこのへんで。
+        </p>
+        <p v-if="resetLabel">
+          <strong>{{ resetLabel }}</strong> から、また遊べます。
+        </p>
+      </div>
 
       <button
         class="button button--primary button--large"
@@ -300,5 +311,25 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
   border-radius: 12px;
   font-size: 0.9rem;
   background: color-mix(in srgb, var(--surface) 90%, transparent);
+}
+
+.home__limit {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.home__limit p {
+  margin: 0;
+}
+
+.home__limit-title {
+  color: var(--text-h);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.home__limit strong {
+  color: var(--accent);
+  white-space: nowrap;
 }
 </style>

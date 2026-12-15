@@ -49,6 +49,9 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
 
   /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
   const playsLeft = ref<number | null>(playLimit?.remaining() ?? null)
+  /** 上限まで遊んだとき、次に遊べるようになる時刻。まだ遊べるとき・数えないときは null */
+  const playsResetAt = ref<Date | null>(null)
+  let resetTimer: ReturnType<typeof setTimeout> | null = null
 
   let session: GameSession | null = null
   let stopGuessListener: (() => void) | null = null
@@ -161,12 +164,29 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
     phase.value = 'home'
   }
 
+  /**
+   * 残りの回数を数え直す。使い切ったときは、戻る時刻に自動で数え直す
+   * （ホームや結果の画面を開いたまま時刻を過ぎても、また遊べるようにする）
+   */
   function refreshPlaysLeft(): void {
-    if (playLimit) playsLeft.value = playLimit.remaining()
+    if (!playLimit) return
+    playsLeft.value = playLimit.remaining()
+    if (resetTimer) clearTimeout(resetTimer)
+    resetTimer = null
+    if (playsLeft.value > 0) {
+      playsResetAt.value = null
+      return
+    }
+    playsResetAt.value = playLimit.resetsAt()
+    // 少し遅らせて、確実に日付が変わってから数える
+    resetTimer = setTimeout(refreshPlaysLeft, Math.max(0, playsResetAt.value.getTime() - Date.now()) + 1000)
   }
+  refreshPlaysLeft()
 
   /** 地図とパノラマを片付ける。画面を離れるときにも呼ぶ */
   function dispose(): void {
+    if (resetTimer) clearTimeout(resetTimer)
+    resetTimer = null
     stopGuessListener?.()
     stopGuessListener = null
     stopFailureListener?.()
@@ -199,6 +219,7 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
     phase,
     rounds,
     playsLeft,
+    playsResetAt,
     dailyLimit: playLimit?.limit ?? null,
     gameId,
     reviewIndex,
