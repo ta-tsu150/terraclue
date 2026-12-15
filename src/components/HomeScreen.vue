@@ -18,9 +18,11 @@ const props = defineProps<{
   dailyLimit: number | null
   /** 地図以外に使ったデータの出典 */
   credits: readonly string[]
+  /** 「利用規約・クレジット」を出すか */
+  showTerms?: boolean
 }>()
 
-const emit = defineEmits<{ start: []; 'update:regionId': [id: string] }>()
+const emit = defineEmits<{ start: []; terms: []; 'update:regionId': [id: string] }>()
 
 const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]! : null))
 </script>
@@ -111,7 +113,7 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
       </p>
     </div>
     <footer
-      v-if="props.credits.length > 0"
+      v-if="props.credits.length > 0 || props.showTerms"
       class="home__credits"
     >
       <p
@@ -120,6 +122,14 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
       >
         {{ credit }}
       </p>
+      <button
+        v-if="props.showTerms"
+        class="home__terms"
+        type="button"
+        @click="emit('terms')"
+      >
+        利用規約・クレジット
+      </button>
     </footer>
   </main>
 </template>
@@ -269,6 +279,18 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
 
 .home__credits p {
   margin: 0;
+}
+
+.home__terms {
+  margin-top: 0.15rem;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  cursor: pointer;
 }
 
 .home__notice {

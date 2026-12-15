@@ -5,10 +5,12 @@ import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import IntroOverlay from './components/IntroOverlay.vue'
 import ResultPanel from './components/ResultPanel.vue'
+import TermsDialog from './components/TermsDialog.vue'
 import { useGame } from './composables/useGame'
 import { useRegionTheme } from './composables/useRegionTheme'
 import type { PlayLimit } from './game/playLimit'
 import type { RegionChoice } from './game/setup'
+import type { TermsConsent } from './game/termsConsent'
 
 const props = defineProps<{
   /** ホームで選べる出題地域（1つ以上）。地図サービス・地点・採点を地域ごとに持つ */
@@ -20,6 +22,11 @@ const props = defineProps<{
   rounds?: number
   /** 1日に遊べるゲーム数の上限。課金のないデモ版では渡さない */
   playLimit?: PlayLimit | null
+  /**
+   * 利用規約への同意。渡すと、初めてホームを開いたときに説明を出して、同意するまで遊べない
+   * （Google マップを使う版で渡す。Google を使わないデモ版では渡さない）
+   */
+  termsConsent?: TermsConsent | null
   /** 地図以外に使ったデータの出典（ホームに出す） */
   credits?: readonly string[]
   /** 最初の演出を出すか（main.ts が決める） */
@@ -65,6 +72,24 @@ const {
 } = game
 
 onBeforeUnmount(() => game.dispose())
+
+// 利用規約。同意するまでは、説明を閉じられず、ゲームも始められない（Google の読み込みは、はじめるを押してから）
+const termsAccepted = ref(props.termsConsent ? props.termsConsent.accepted() : true)
+const termsMode = ref<'consent' | 'info' | null>(termsAccepted.value ? null : 'consent')
+
+function acceptTerms(): void {
+  props.termsConsent?.accept()
+  termsAccepted.value = true
+  termsMode.value = null
+}
+
+function start(): void {
+  if (!termsAccepted.value) {
+    termsMode.value = 'consent'
+    return
+  }
+  game.requestStart()
+}
 </script>
 
 <template>
@@ -86,7 +111,9 @@ onBeforeUnmount(() => game.dispose())
       :plays-left="playsLeft"
       :daily-limit="game.dailyLimit"
       :credits="props.credits ?? []"
-      @start="game.requestStart"
+      :show-terms="!!props.termsConsent"
+      @start="start"
+      @terms="termsMode = 'info'"
     />
     <!--
       最終結果もゲームの画面の中に出す（地図とパノラマを残して、ふりかえりに使うため）。
@@ -117,7 +144,7 @@ onBeforeUnmount(() => game.dispose())
           :review-overview="reviewOverview"
           @select="game.selectReview"
           @overview="game.showReviewOverview"
-          @replay="game.requestStart"
+          @replay="start"
           @home="game.backHome"
         />
       </template>
@@ -139,6 +166,13 @@ onBeforeUnmount(() => game.dispose())
       </button>
     </main>
   </Transition>
+  <!-- 最初の演出が終わって、ホームが出てから見せる -->
+  <TermsDialog
+    v-if="termsMode && !introVisible && screensVisible && phase === 'home'"
+    :mode="termsMode"
+    @accept="acceptTerms"
+    @close="termsMode = null"
+  />
 </template>
 
 <style scoped>

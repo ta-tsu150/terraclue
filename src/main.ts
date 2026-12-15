@@ -6,6 +6,7 @@ import { DEMO_BOUNDS, DEMO_SPOTS } from './demo/demoSpots'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
 import { chooseProviderKind } from './game/providerChoice'
 import type { RegionChoice } from './game/setup'
+import { createTermsConsent, type TermsConsent } from './game/termsConsent'
 
 /**
  * 地図サービスの選び方は src/game/providerChoice.ts。
@@ -28,6 +29,7 @@ async function chooseProvider(): Promise<{
   credits: string[]
   isDemo: boolean
   playLimit: PlayLimit | null
+  termsConsent: TermsConsent | null
 }> {
   const kind = chooseProviderKind({
     dev: import.meta.env.DEV,
@@ -64,6 +66,7 @@ async function chooseProvider(): Promise<{
       credits: [BOUNDARY_CREDIT],
       isDemo: false,
       playLimit: createPlayLimit({ limit: GOOGLE_DAILY_GAMES }),
+      termsConsent: createTermsConsent(),
     }
   }
   return {
@@ -78,6 +81,7 @@ async function chooseProvider(): Promise<{
     credits: [],
     isDemo: true,
     playLimit: null,
+    termsConsent: null,
   }
 }
 

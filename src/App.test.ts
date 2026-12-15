@@ -493,3 +493,84 @@ describe('App', () => {
     })
   })
 })
+
+describe('利用規約', () => {
+  function memoryConsent(accepted = false) {
+    let value = accepted
+    return {
+      accepted: () => value,
+      accept: vi.fn(() => {
+        value = true
+      }),
+    }
+  }
+
+  function mountWithTerms(consent: ReturnType<typeof memoryConsent>) {
+    const providers: FakeMapProvider[] = []
+    const wrapper = mount(App, {
+      attachTo: document.body,
+      props: {
+        regions: [
+          testRegion({
+            createProvider: () => {
+              const provider = new FakeMapProvider()
+              providers.push(provider)
+              return provider
+            },
+          }),
+        ],
+        isDemo: false,
+        rounds: 1,
+        termsConsent: consent,
+      },
+    })
+    return { wrapper, providers }
+  }
+
+  it('初めて開くと説明が出て、同意するまで始められない', async () => {
+    const consent = memoryConsent()
+    const { wrapper, providers } = mountWithTerms(consent)
+    const dialog = wrapper.find('dialog.terms')
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.text()).toContain('はじめる前に')
+    // Google の決まりで伝えること（規約の URL は Google の指定どおり）
+    expect(dialog.text()).toContain('Google マップの機能とコンテンツを使っています')
+    const links = dialog.findAll('a').map((a) => a.attributes('href'))
+    expect(links).toContain('https://maps.google.com/help/terms_maps/')
+    expect(links).toContain('https://policies.google.com/privacy')
+
+    // Esc では閉じない
+    const cancel = new Event('cancel', { cancelable: true })
+    dialog.element.dispatchEvent(cancel)
+    expect(cancel.defaultPrevented).toBe(true)
+
+    await button(wrapper, '同意する').trigger('click')
+    expect(consent.accept).toHaveBeenCalledOnce()
+    expect(wrapper.find('dialog.terms').exists()).toBe(false)
+    expect(providers).toHaveLength(0)
+
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    expect(providers).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('同意済みなら説明は出ず、ホームの「利用規約・クレジット」から読み返せる', async () => {
+    const { wrapper } = mountWithTerms(memoryConsent(true))
+    expect(wrapper.find('dialog.terms').exists()).toBe(false)
+
+    await button(wrapper, '利用規約・クレジット').trigger('click')
+    const dialog = wrapper.find('dialog.terms')
+    expect(dialog.text()).toContain('利用規約とクレジット')
+    expect(dialog.text()).not.toContain('同意する')
+    await button(wrapper, '閉じる').trigger('click')
+    expect(wrapper.find('dialog.terms').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('デモ版（同意を渡さない）では説明もリンクも出ない', () => {
+    const { wrapper } = setup(1)
+    expect(wrapper.find('dialog.terms').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('利用規約・クレジット')
+  })
+})
