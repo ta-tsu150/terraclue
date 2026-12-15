@@ -2,7 +2,7 @@ import { boundsOf, type Bounds, type LatLng } from '../game/geo'
 import { randomSpotsInArea } from '../game/randomSpots'
 import type { Spot } from '../game/spots'
 import { ASAHI_AREA } from './asahiArea'
-import { KAWAGOE_AREA } from './kawagoeArea'
+import { KAWAGOE_AREA, KAWAGOE_LAND } from './kawagoeArea'
 import { KUWANA_AREA } from './kuwanaArea'
 import { YOKKAICHI_AREA } from './yokkaichiArea'
 
@@ -24,6 +24,8 @@ export interface Region {
    * 境界の大半が海の地域（川越町）は、陸の部分だけを映す（海の上の町域は、地図を動かせば見える）。
    */
   mapBounds: Bounds
+  /** 陸（境界が海の上を含む地域だけ）。結果カードに形を描くとき、境界と陸の重なりだけを描く */
+  land?: readonly (readonly LatLng[])[]
   /**
    * 採点の尺度（m）。地域が狭いほど小さくする。目安は「陸の面積の平方根 × 0.2」。
    * 尺度の分だけ外れると 1,839 点、尺度の3倍で 249 点。
@@ -80,6 +82,7 @@ export const REGIONS: readonly Region[] = [
     prefecture: '三重県',
     name: '川越町',
     area: KAWAGOE_AREA,
+    land: KAWAGOE_LAND,
     // 陸 約9km²。境界は伊勢湾の上も含む（境界の面積は約26km²）ので、見つかる候補は3〜4割。
     // そのぶん候補を多めにする（2026-12-15 の spot-check：半径250m で 28%、400m で 30〜40%。60候補で18か所前後）
     scaleMeters: 600,

@@ -34,6 +34,15 @@ describe('出題地域', () => {
       expect(height).toBeLessThan(40_000)
     })
 
+    it('陸を持つ地域では、地図に映す範囲の真ん中あたりが陸', () => {
+      if (!target.land) return
+      const { south, north, west, east } = target.mapBounds
+      // 川越町の役場のあたり（陸）と、伊勢湾の沖（海）
+      expect(isInsideArea({ lat: 35.019, lng: 136.669 }, target.land)).toBe(true)
+      expect(isInsideArea({ lat: 34.98, lng: 136.73 }, target.land)).toBe(false)
+      expect(isInsideArea({ lat: (south + north) / 2, lng: (west + east) / 2 }, target.land)).toBe(true)
+    })
+
     it('地図に映す範囲は、境界の矩形の中にある', () => {
       expect(target.mapBounds.south).toBeGreaterThanOrEqual(target.bounds.south)
       expect(target.mapBounds.north).toBeLessThanOrEqual(target.bounds.north)
