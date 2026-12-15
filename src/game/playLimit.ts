@@ -14,6 +14,8 @@ export interface PlayLimit {
   remaining(): number
   /** 1ゲーム分を使う。残りがなければ使わずに false を返す */
   consume(): boolean
+  /** 次に回数が戻る（Google のクォータの日付が変わる）時刻 */
+  resetsAt(): Date
 }
 
 type PlayStorage = SimpleStorage
@@ -37,6 +39,32 @@ export function quotaDay(now: Date): string {
     month: '2-digit',
     day: '2-digit',
   }).format(now)
+}
+
+const HOUR_MS = 60 * 60 * 1000
+
+/**
+ * 次に quotaDay が変わる時刻（太平洋時間の0時）。
+ * 太平洋時間は UTC から1時間単位でずれるので、UTC の毎正時を順に見れば見つかる（1日は最長25時間）。
+ */
+export function nextQuotaReset(now: Date): Date {
+  const today = quotaDay(now)
+  const time = new Date(Math.floor(now.getTime() / HOUR_MS) * HOUR_MS)
+  for (let hours = 0; hours < 26; hours += 1) {
+    time.setTime(time.getTime() + HOUR_MS)
+    if (quotaDay(time) !== today) return time
+  }
+  return time
+}
+
+/** 「今日の 17:00」「明日の 17:00」のように、遊ぶ人の時計で回数が戻る時刻を言う */
+export function formatResetTime(reset: Date, now: Date): string {
+  const day = (date: Date) => new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short' }).format(date)
+  const tomorrow = new Date(now)
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const when = day(reset) === day(now) ? '今日' : day(reset) === day(tomorrow) ? '明日' : day(reset)
+  const time = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit' }).format(reset)
+  return `${when}の ${time}`
 }
 
 export function createPlayLimit(options: PlayLimitOptions): PlayLimit {
@@ -70,5 +98,6 @@ export function createPlayLimit(options: PlayLimitOptions): PlayLimit {
       }
       return true
     },
+    resetsAt: () => nextQuotaReset(now()),
   }
 }

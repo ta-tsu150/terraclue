@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createPlayLimit, quotaDay } from './playLimit'
+import { createPlayLimit, formatResetTime, nextQuotaReset, quotaDay } from './playLimit'
 
 function memoryStorage() {
   const data = new Map<string, string>()
@@ -19,6 +19,26 @@ describe('quotaDay', () => {
   it('夏時間の間は日本時間の16:00で日付が変わる', () => {
     expect(quotaDay(new Date('2026-07-01T15:59:00+09:00'))).toBe('2026-06-30')
     expect(quotaDay(new Date('2026-07-01T16:00:00+09:00'))).toBe('2026-07-01')
+  })
+})
+
+describe('nextQuotaReset', () => {
+  it('次に日付が変わる時刻を返す（冬は日本時間の17:00）', () => {
+    expect(nextQuotaReset(new Date('2026-12-15T14:20:00+09:00'))).toEqual(new Date('2026-12-15T17:00:00+09:00'))
+    expect(nextQuotaReset(new Date('2026-12-15T17:00:00+09:00'))).toEqual(new Date('2026-12-16T17:00:00+09:00'))
+  })
+
+  it('夏時間の間は日本時間の16:00', () => {
+    expect(nextQuotaReset(new Date('2026-07-01T10:00:00+09:00'))).toEqual(new Date('2026-07-01T16:00:00+09:00'))
+  })
+})
+
+describe('formatResetTime', () => {
+  // 遊ぶ人の時計で言う（テストを動かすパソコンの時間帯によらないよう、その時計で日時を作る）
+  it('今日か明日かと、時刻を言う', () => {
+    const now = new Date(2026, 11, 15, 14, 0)
+    expect(formatResetTime(new Date(2026, 11, 15, 17, 0), now)).toBe('今日の 17:00')
+    expect(formatResetTime(new Date(2026, 11, 16, 17, 0), now)).toBe('明日の 17:00')
   })
 })
 
