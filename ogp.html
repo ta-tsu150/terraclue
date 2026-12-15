@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>リンクのプレビュー画像（開発用）</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 0; padding: 16px; line-height: 1.6; background: #333; color: #eee; }
+      canvas { display: block; width: 100%; max-width: 1200px; height: auto; }
+    </style>
+  </head>
+  <body>
+    <p>
+      リンクを共有したときのプレビュー画像（1200×630）。開発用・本番には含まれない。
+      画像を変えたら、右クリックなどで PNG を保存して public/ogp.png を差し替える。
+    </p>
+    <canvas id="ogp" width="1200" height="630"></canvas>
+    <script type="module" src="/src/dev/ogp.ts"></script>
+  </body>
+</html>
