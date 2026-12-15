@@ -620,29 +620,3 @@ describe('風景を広げる', () => {
     }
   })
 })
-
-describe('最終結果のスクロール', () => {
-  it('最終結果は一番上から出し、触る前に勝手にスクロールされたら戻す。触ったあとは戻さない', async () => {
-    const { wrapper, providers } = setup(1)
-    await button(wrapper, 'はじめる').trigger('click')
-    await flushPromises()
-    const provider = providers[0]!
-    provider.placeGuess(provider.shown[0]!)
-    await flushPromises()
-    await button(wrapper, '回答する').trigger('click')
-    await button(wrapper, '最終結果へ').trigger('click')
-    await flushPromises()
-
-    const panel = wrapper.find('.game__panel--final').element as HTMLElement
-    panel.scrollTop = 200
-    panel.dispatchEvent(new Event('scroll'))
-    expect(panel.scrollTop).toBe(0)
-
-    // 遊ぶ人が触ったら、それ以降は戻さない
-    panel.dispatchEvent(new Event('touchstart'))
-    panel.scrollTop = 200
-    panel.dispatchEvent(new Event('scroll'))
-    expect(panel.scrollTop).toBe(200)
-    wrapper.unmount()
-  })
-})

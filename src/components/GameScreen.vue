@@ -67,41 +67,13 @@ watch(
   },
 )
 
-/**
- * 最終結果は、点数の見出しから見せる（いちばん上から）。
- * iPhone で、最終結果に進んだときに結果の欄が途中までスクロールされた状態で出ることがあった（原因は特定できていない）。
- * そこで、出したときに一番上にして、その後しばらくは、遊ぶ人が触る前に勝手にスクロールされたら一番上に戻す。
- * 遊ぶ人が触ったら（指・マウス・ホイール・キー）、それ以降は何もしない。
- */
-const KEEP_FINAL_TOP_MS = 1500
-const USER_SCROLL_EVENTS = ['touchstart', 'pointerdown', 'wheel', 'keydown'] as const
-
-function keepFinalAtTop(element: HTMLElement): void {
-  element.scrollTop = 0
-  const until = performance.now() + KEEP_FINAL_TOP_MS
-  const stop = () => {
-    element.removeEventListener('scroll', onScroll)
-    for (const type of USER_SCROLL_EVENTS) element.removeEventListener(type, stop)
-  }
-  const onScroll = () => {
-    if (performance.now() > until) stop()
-    else if (element.scrollTop !== 0) element.scrollTop = 0
-  }
-  element.addEventListener('scroll', onScroll, { passive: true })
-  for (const type of USER_SCROLL_EVENTS) element.addEventListener(type, stop, { passive: true, once: true })
-  window.setTimeout(stop, KEEP_FINAL_TOP_MS)
-}
-
-
 // 一時的な調査用（?debug=scroll のときだけ、最終結果のスクロールを記録する）。原因が分かったら消す。
 // 最終結果を出した瞬間から記録できるよう、ゲームの画面を出したときに先に読み込んでおく
 const scrollDebug =
   new URLSearchParams(window.location.search).get('debug') === 'scroll' ? import('../dev/scrollDebug') : null
 
 watch(finalEl, (element) => {
-  if (!element) return
-  void scrollDebug?.then(({ startScrollDebug }) => startScrollDebug(element))
-  keepFinalAtTop(element)
+  if (element) void scrollDebug?.then(({ startScrollDebug }) => startScrollDebug(element))
 })
 
 function onKeydown(event: KeyboardEvent): void {
@@ -603,6 +575,12 @@ const verdict = computed(() => {
 
 .game__panel--final {
   display: block;
+  /*
+   * .game__panel の「下に寄せる」（align-content: end）を引き継がない。
+   * iPhone のブラウザ（WebKit）では、スクロールする欄に end があると、スクロールの起点が一番下になり、
+   * 最終結果が一番下までスクロールされた状態で出ていた（scrollTop は 0 のまま）
+   */
+  align-content: normal;
   min-height: 0;
   padding: 0;
   overflow-y: auto;
