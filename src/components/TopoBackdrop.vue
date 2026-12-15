@@ -55,16 +55,19 @@ const lines = PEAKS.flatMap((peak, peakIndex) =>
     preserveAspectRatio="xMidYMid slice"
     aria-hidden="true"
   >
-    <g class="topo__drift">
-      <path
-        v-for="(line, index) in lines"
-        :key="index"
-        class="topo__line"
-        :class="{ 'topo__line--strong': line.strong }"
-        :d="line.d"
-        pathLength="1"
-        :style="{ animationDelay: line.delay }"
-      />
+    <!-- 地図ごと、ゆっくり漂わせる。横に流れる動きと、回る・寄る動きの周期をずらして、同じ動きの繰り返しに見えないようにする -->
+    <g class="topo__pan">
+      <g class="topo__drift">
+        <path
+          v-for="(line, index) in lines"
+          :key="index"
+          class="topo__line"
+          :class="{ 'topo__line--strong': line.strong }"
+          :d="line.d"
+          pathLength="1"
+          :style="{ animationDelay: line.delay }"
+        />
+      </g>
     </g>
   </svg>
 </template>
@@ -78,9 +81,13 @@ const lines = PEAKS.flatMap((peak, peakIndex) =>
   pointer-events: none;
 }
 
+.topo__pan {
+  animation: topo-pan 46s ease-in-out infinite alternate;
+}
+
 .topo__drift {
   transform-origin: 50% 50%;
-  animation: topo-drift 90s linear infinite alternate;
+  animation: topo-drift 71s ease-in-out infinite alternate;
 }
 
 .topo__line {
@@ -106,12 +113,22 @@ const lines = PEAKS.flatMap((peak, peakIndex) =>
   }
 }
 
-@keyframes topo-drift {
+/* 単位は SVG の座標（幅 1000 × 高さ 700）。文字が読みにくくならないよう、ゆっくり大きく動かす */
+@keyframes topo-pan {
   from {
-    transform: translate(0, 0) rotate(0deg) scale(1);
+    transform: translate(40px, -25px);
   }
   to {
-    transform: translate(-30px, 20px) rotate(4deg) scale(1.05);
+    transform: translate(-70px, 45px);
+  }
+}
+
+@keyframes topo-drift {
+  from {
+    transform: rotate(-4deg) scale(1);
+  }
+  to {
+    transform: rotate(7deg) scale(1.12);
   }
 }
 </style>
