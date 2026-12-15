@@ -93,8 +93,15 @@ function keepFinalAtTop(element: HTMLElement): void {
 }
 
 
+// 一時的な調査用（?debug=scroll のときだけ、最終結果のスクロールを記録する）。原因が分かったら消す。
+// 最終結果を出した瞬間から記録できるよう、ゲームの画面を出したときに先に読み込んでおく
+const scrollDebug =
+  new URLSearchParams(window.location.search).get('debug') === 'scroll' ? import('../dev/scrollDebug') : null
+
 watch(finalEl, (element) => {
-  if (element) keepFinalAtTop(element)
+  if (!element) return
+  void scrollDebug?.then(({ startScrollDebug }) => startScrollDebug(element))
+  keepFinalAtTop(element)
 })
 
 function onKeydown(event: KeyboardEvent): void {
