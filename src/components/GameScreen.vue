@@ -38,6 +38,14 @@ const roundScore = computed(() => (props.phase === 'roundResult' ? (props.lastRe
 const shownScore = useCountUp(roundScore)
 const shownTotal = useCountUp(computed(() => props.totalScore), 500)
 
+/** 指で操作する端末（スマートフォンなど）では「タップ」と言う */
+const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+const hint = computed(() => {
+  if (props.phase === 'loading') return '読み込み中…'
+  if (props.hasGuess) return 'この場所でよければ回答する'
+  return touch ? '地図をタップしてピンを置く' : '地図をクリックしてピンを置く'
+})
+
 const verdict = computed(() => {
   const score = props.lastResult?.score ?? 0
   if (score >= MAX_ROUND_SCORE * 0.9) return 'ピタリ！'
@@ -100,9 +108,19 @@ const verdict = computed(() => {
             />
           </span>
         </span>
-        <span>
-          <span class="sr-only">合計 {{ formatScore(props.totalScore) }}点</span>
-          <span aria-hidden="true">合計 <strong class="game__total">{{ formatScore(shownTotal) }}</strong>点</span>
+        <span class="game__status-end">
+          <span>
+            <span class="sr-only">合計 {{ formatScore(props.totalScore) }}点</span>
+            <span aria-hidden="true">合計 <strong class="game__total">{{ formatScore(shownTotal) }}</strong>点</span>
+          </span>
+          <!-- 回答のボタンから離して置く（押し間違えてゲームが終わらないように） -->
+          <button
+            class="game__quit"
+            type="button"
+            @click="emit('quit')"
+          >
+            やめる
+          </button>
         </span>
       </header>
       <div
@@ -123,9 +141,14 @@ const verdict = computed(() => {
       >
         <template v-if="props.phase === 'roundResult' && props.lastResult">
           <div class="game__result">
-            <p class="game__verdict">
-              {{ verdict }}
-            </p>
+            <div>
+              <p class="game__verdict">
+                {{ verdict }}
+              </p>
+              <p class="game__distance">
+                正解まで {{ formatDistance(props.lastResult.distanceMeters) }}
+              </p>
+            </div>
             <p class="game__score">
               <span class="sr-only">{{ formatScore(props.lastResult.score) }}点</span>
               <span aria-hidden="true">{{ formatScore(shownScore) }}<small>点</small></span>
@@ -137,9 +160,6 @@ const verdict = computed(() => {
           >
             <span :style="{ transform: `scaleX(${props.lastResult.score / MAX_ROUND_SCORE})` }" />
           </div>
-          <p class="game__distance">
-            正解まで {{ formatDistance(props.lastResult.distanceMeters) }}
-          </p>
           <button
             class="button button--primary"
             type="button"
@@ -155,7 +175,7 @@ const verdict = computed(() => {
               class="game__spinner"
               aria-hidden="true"
             />
-            {{ props.phase === 'loading' ? '読み込み中…' : props.hasGuess ? 'この場所でよければ回答する' : '地図をクリックしてピンを置く' }}
+            {{ hint }}
           </p>
           <button
             class="button button--primary"
@@ -166,13 +186,6 @@ const verdict = computed(() => {
             回答する
           </button>
         </template>
-        <button
-          class="button button--quiet"
-          type="button"
-          @click="emit('quit')"
-        >
-          やめる
-        </button>
       </section>
     </aside>
   </main>
@@ -295,12 +308,14 @@ const verdict = computed(() => {
   justify-content: space-between;
   padding: 0.75rem 1rem;
   color: var(--text-h);
+  font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .game__round {
   display: inline-flex;
-  gap: 0.6rem;
+  gap: 0.5rem;
   align-items: center;
   font-weight: 600;
 }
@@ -333,16 +348,38 @@ const verdict = computed(() => {
   font-weight: 800;
 }
 
+.game__status-end {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+
+.game__quit {
+  padding: 0.2rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  background: transparent;
+  cursor: pointer;
+}
+
+.game__quit:hover {
+  border-color: var(--text);
+}
+
 .game__map {
   min-height: 0;
 }
 
 .game__panel {
   display: grid;
-  align-content: start;
   gap: 0.5rem;
-  /* 回答中と結果表示で高さが変わると地図が伸び縮みするので、結果表示（いちばん高い）に合わせて固定する */
-  min-height: 13.5rem;
+  /* 回答中と結果表示で高さが変わると地図が伸び縮みするので、結果表示（いちばん高い）に合わせて固定する。
+     中身は下に寄せる（ボタンの位置が変わらないように） */
+  align-content: end;
+  min-height: 10.25rem;
   padding: 1rem;
   border-top: 1px solid var(--border);
   box-sizing: border-box;
@@ -350,10 +387,6 @@ const verdict = computed(() => {
 
 .game__panel p {
   margin: 0;
-}
-
-.game__panel .button--quiet {
-  padding-block: 0.35rem;
 }
 
 .game__hint {
@@ -433,7 +466,7 @@ const verdict = computed(() => {
 }
 
 .game__distance {
-  font-size: 0.9rem;
+  font-size: 0.85rem;
 }
 
 /* ---------- 最終結果（ふりかえり） ---------- */
@@ -457,9 +490,10 @@ const verdict = computed(() => {
 
 /* スマートフォン：上に風景、下に地図。回答ボタンまでスクロールせずに届くよう、全体を画面の高さに収める */
 @media (max-width: 768px) {
+  /* 地図を広く取る。下の欄はヒント（または結果）1行とボタンだけにする */
   .game {
     grid-template-columns: 1fr;
-    grid-template-rows: 38dvh minmax(0, 1fr);
+    grid-template-rows: 36dvh minmax(0, 1fr);
   }
 
   .game__side {
@@ -468,17 +502,47 @@ const verdict = computed(() => {
   }
 
   .game__status {
-    padding: 0.5rem 0.75rem;
+    padding: 0.4rem 0.75rem;
     font-size: 0.9rem;
   }
 
   .game__panel {
-    min-height: 12.5rem;
-    padding: 0.75rem;
+    gap: 0.4rem;
+    min-height: 0;
+    /* iPhone の画面の下（ホームバー）にボタンがかからないようにする */
+    padding: 0.6rem 0.75rem calc(0.6rem + env(safe-area-inset-bottom));
+  }
+
+  /* 結果を出しても欄の高さが変わらないよう（地図が伸び縮みしないよう）、結果の行とヒントの行を同じ高さにする */
+  .game__hint,
+  .game__result {
+    height: 2.6rem;
+  }
+
+  .game__result {
+    align-items: center;
+  }
+
+  .game__verdict,
+  .game__distance {
+    line-height: 1.3;
+  }
+
+  .game__panel .button {
+    padding-block: 0.6rem;
+  }
+
+  .game__panel--final {
+    padding: 0 0 env(safe-area-inset-bottom);
   }
 
   .game__score {
     font-size: 1.5rem;
+  }
+
+  /* 結果の点の伸びる帯は、スマートフォンでは出さない（行を増やさないため） */
+  .game__bar {
+    display: none;
   }
 
   /* 最終結果：風景と地図は画面の上に残し、下の結果だけをスクロールする（選んだラウンドがすぐ見えるように） */
@@ -491,9 +555,5 @@ const verdict = computed(() => {
     grid-template-rows: minmax(0, 0.7fr) minmax(0, 1.3fr);
   }
 
-  .game__panel--final {
-    min-height: 0;
-    padding: 0;
-  }
 }
 </style>
