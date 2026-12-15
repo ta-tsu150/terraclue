@@ -27,6 +27,7 @@ const emit = defineEmits<{
 // 地図サービスがこの2つの要素の中身を作る。Vue はこの中に何も描かない
 const panoramaEl = useTemplateRef<HTMLElement>('panorama')
 const mapEl = useTemplateRef<HTMLElement>('map')
+const finalEl = useTemplateRef<HTMLElement>('final')
 
 onMounted(() => {
   if (panoramaEl.value && mapEl.value) emit('ready', { panorama: panoramaEl.value, map: mapEl.value })
@@ -65,6 +66,36 @@ watch(
     expanded.value = false
   },
 )
+
+/**
+ * 最終結果は、点数の見出しから見せる（いちばん上から）。
+ * iPhone で、最終結果に進んだときに結果の欄が途中までスクロールされた状態で出ることがあった（原因は特定できていない）。
+ * そこで、出したときに一番上にして、その後しばらくは、遊ぶ人が触る前に勝手にスクロールされたら一番上に戻す。
+ * 遊ぶ人が触ったら（指・マウス・ホイール・キー）、それ以降は何もしない。
+ */
+const KEEP_FINAL_TOP_MS = 1500
+const USER_SCROLL_EVENTS = ['touchstart', 'pointerdown', 'wheel', 'keydown'] as const
+
+function keepFinalAtTop(element: HTMLElement): void {
+  element.scrollTop = 0
+  const until = performance.now() + KEEP_FINAL_TOP_MS
+  const stop = () => {
+    element.removeEventListener('scroll', onScroll)
+    for (const type of USER_SCROLL_EVENTS) element.removeEventListener(type, stop)
+  }
+  const onScroll = () => {
+    if (performance.now() > until) stop()
+    else if (element.scrollTop !== 0) element.scrollTop = 0
+  }
+  element.addEventListener('scroll', onScroll, { passive: true })
+  for (const type of USER_SCROLL_EVENTS) element.addEventListener(type, stop, { passive: true, once: true })
+  window.setTimeout(stop, KEEP_FINAL_TOP_MS)
+}
+
+
+watch(finalEl, (element) => {
+  if (element) keepFinalAtTop(element)
+})
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape' && expanded.value) expanded.value = false
@@ -180,6 +211,7 @@ const verdict = computed(() => {
       <!-- 最終結果では、地図とパノラマはそのまま残し（ふりかえりに使う）、この欄だけを結果に替える -->
       <section
         v-if="props.phase === 'final'"
+        ref="final"
         class="game__panel game__panel--final"
       >
         <slot name="final" />
