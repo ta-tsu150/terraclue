@@ -126,6 +126,19 @@ describe('GameSession', () => {
     await expect(session.startRound()).rejects.toThrow('回答がまだです')
   })
 
+  it('ふりかえりは、終わってから。ラウンドの番号を確かめて地図サービスに伝える', async () => {
+    const provider = new FakeMapProvider()
+    const session = new GameSession(provider, makeSpots(5), { random: fixedRandom })
+    expect(() => session.startReview()).toThrow()
+    for (let i = 0; i < 5; i += 1) await playRound(session, provider)
+    session.startReview()
+    session.focusReview(4)
+    session.showReviewOverview()
+    expect(() => session.focusReview(5)).toThrow()
+    expect(() => session.focusReview(-1)).toThrow()
+    expect(provider.reviewLog).toEqual(['start', 4, 'overview'])
+  })
+
   it('終わったあとはラウンドを始められない', async () => {
     const provider = new FakeMapProvider()
     const session = new GameSession(provider, makeSpots(5))

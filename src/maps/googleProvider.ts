@@ -38,6 +38,15 @@ export interface GoogleMapProviderOptions {
   onAuthFailure?: (listener: () => void) => () => void
 }
 
+/**
+ * その場所のストリートビューを Google マップで開くリンク（Maps URLs）。
+ * ふりかえりで「Google マップで開く」に使う。Google マップへのリンクは Google のガイドラインで認められている。
+ */
+export function googleMapsPanoramaUrl(point: LatLng): string {
+  const viewpoint = `${point.lat.toFixed(6)},${point.lng.toFixed(6)}`
+  return `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${viewpoint}`
+}
+
 /** キーの認証に失敗したときに、プレイヤーに見せる説明 */
 export const AUTH_FAILURE_MESSAGE =
   'Google マップを読み込めませんでした。API キーの設定か、Google Cloud の請求先アカウントに問題があるかもしれません。'
@@ -61,6 +70,14 @@ export const PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
   motionTrackingControl: false,
   fullscreenControl: true,
   visible: false,
+}
+
+/**
+ * ゲームが終わったあとのふりかえりでは、風景の中を動けるようにする（もう答えは出ているので）。
+ */
+export const REVIEW_PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
+  linksControl: true,
+  clickToGo: true,
 }
 
 /**
@@ -130,10 +147,30 @@ const CLOSE_RESULT_ZOOM = 17
 const RESULT_PADDING_PX = 48
 
 type PinKind = 'guess' | 'answer'
+/** ふりかえりでの目立たせ方。見ているラウンドは active、ほかは muted */
+type Emphasis = 'normal' | 'active' | 'muted'
 
 interface Pin {
   setMap(map: google.maps.Map | null): void
   moveTo(position: LatLng): void
+  setEmphasis(emphasis: Emphasis): void
+}
+
+type PinClass = new (position: LatLng, kind: PinKind, label?: string) => Pin
+
+/** 正解と回答を結ぶ点線（Polyline に点線の指定はないので、短い線を繰り返す） */
+function dottedLine(opacity: number): google.maps.IconSequence[] {
+  return [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: opacity, strokeWeight: 2, scale: 3 }, offset: '0', repeat: '12px' }]
+}
+
+const LINE_OPACITY: Record<Emphasis, number> = { normal: 0.9, active: 1, muted: 0.3 }
+
+/** ふりかえりで覚えておく、1ラウンド分（メモリに置くだけで、保存はしない） */
+interface PlayedRound {
+  pano: string
+  pov: google.maps.StreetViewPov
+  answer: LatLng
+  guess: LatLng
 }
 
 /**
@@ -141,17 +178,22 @@ interface Pin {
  * 旧来の Marker は非推奨なので、OverlayView で小さな丸を描く。
  * OverlayView は API を読み込んだあとでないと継承できないので、読み込み後にクラスを作る。
  */
-function definePin(maps: google.maps.MapsLibrary): new (position: LatLng, kind: PinKind) => Pin {
+function definePin(maps: google.maps.MapsLibrary): PinClass {
   return class extends maps.OverlayView implements Pin {
     readonly element: HTMLDivElement
     position: LatLng
 
-    constructor(position: LatLng, kind: PinKind) {
+    constructor(position: LatLng, kind: PinKind, label?: string) {
       super()
       this.position = position
       this.element = document.createElement('div')
       this.element.className = `map-pin map-pin--${kind}`
       this.element.title = kind === 'guess' ? 'あなたの回答' : '正解'
+      if (label) {
+        this.element.classList.add('map-pin--numbered')
+        this.element.textContent = label
+        this.element.title = `ラウンド ${label} の正解`
+      }
     }
 
     override onAdd(): void {
@@ -172,6 +214,11 @@ function definePin(maps: google.maps.MapsLibrary): new (position: LatLng, kind: 
     moveTo(position: LatLng): void {
       this.position = position
       this.draw()
+    }
+
+    setEmphasis(emphasis: Emphasis): void {
+      this.element.classList.toggle('map-pin--active', emphasis === 'active')
+      this.element.classList.toggle('map-pin--muted', emphasis === 'muted')
     }
   }
 }
@@ -202,7 +249,7 @@ export class GoogleMapProvider implements MapProvider {
   private map: google.maps.Map | null = null
   private panorama: google.maps.StreetViewPanorama | null = null
   private service: google.maps.StreetViewService | null = null
-  private Pin: (new (position: LatLng, kind: PinKind) => Pin) | null = null
+  private Pin: PinClass | null = null
   private guessPin: Pin | null = null
   private answerPin: Pin | null = null
   private line: google.maps.Polyline | null = null
@@ -210,6 +257,13 @@ export class GoogleMapProvider implements MapProvider {
   private targets: { panorama: HTMLElement; map: HTMLElement } | null = null
   /** いまのラウンドで見せているパノラマ。ほかへ動いたら戻す（メモリに置くだけで、保存はしない） */
   private roundPano: string | null = null
+  private roundPov: google.maps.StreetViewPov = { heading: 0, pitch: 0 }
+  /** 遊んだラウンド。ふりかえりで、その風景に戻るのに使う */
+  private readonly played: PlayedRound[] = []
+  private reviewMarks: { answer: Pin; guess: Pin; line: google.maps.Polyline }[] = []
+  /** ふりかえりで地図に映しているもの（null は全体） */
+  private reviewFocus: number | null = null
+  private stopResizeWatch: (() => void) | null = null
   private stopKeyGuard: (() => void) | null = null
 
   constructor(options: GoogleMapProviderOptions) {
@@ -289,10 +343,12 @@ export class GoogleMapProvider implements MapProvider {
     }
     const heading = spot.heading ?? headingToward({ lat: found.lat(), lng: found.lng() }, spot)
 
+    const pov = { heading, pitch: spot.pitch ?? 0 }
     await this.waitForStatus(panorama, () => {
       this.roundPano = pano
+      this.roundPov = pov
       panorama.setPano(pano)
-      panorama.setPov({ heading, pitch: spot.pitch ?? 0 })
+      panorama.setPov(pov)
       panorama.setZoom(0)
       panorama.setVisible(true)
     })
@@ -317,34 +373,53 @@ export class GoogleMapProvider implements MapProvider {
   showResult(answer: LatLng, guess: LatLng): void {
     const { libs, map } = this.requireMounted()
     this.locked = true
+    if (this.roundPano) this.played.push({ pano: this.roundPano, pov: this.roundPov, answer, guess })
     this.answerPin = new this.Pin!(answer, 'answer')
     this.answerPin.setMap(map)
-    this.line = new libs.maps.Polyline({
-      map,
-      path: [answer, guess],
-      clickable: false,
-      strokeOpacity: 0,
-      // 点線にする（Polyline に点線の指定はないので、短い線を繰り返す）
-      icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.9, strokeWeight: 2, scale: 3 }, offset: '0', repeat: '12px' }],
+    this.line = new libs.maps.Polyline({ map, path: [answer, guess], clickable: false, strokeOpacity: 0, icons: dottedLine(0.9) })
+    this.fitAround([answer, guess])
+  }
+
+  startReview(): void {
+    const { libs, map, panorama } = this.requireMounted()
+    this.removeRoundMarks()
+    this.locked = true
+    // 風景の中を動けるようにする（そのラウンドのパノラマに戻すのも、動くキーを止めるのもやめる）
+    this.roundPano = null
+    this.stopKeyGuard?.()
+    this.stopKeyGuard = null
+    panorama.setOptions(REVIEW_PANORAMA_OPTIONS)
+    this.reviewMarks = this.played.map((round, index) => {
+      const line = new libs.maps.Polyline({ map, path: [round.answer, round.guess], clickable: false, strokeOpacity: 0, icons: dottedLine(LINE_OPACITY.normal) })
+      const guess = new this.Pin!(round.guess, 'guess')
+      guess.setMap(map)
+      const answer = new this.Pin!(round.answer, 'answer', String(index + 1))
+      answer.setMap(map)
+      return { answer, guess, line }
     })
-    if (haversineDistanceMeters(answer, guess) < CLOSE_RESULT_METERS) {
-      map.setCenter(answer)
-      map.setZoom(CLOSE_RESULT_ZOOM)
-    } else {
-      map.fitBounds(
-        {
-          north: Math.max(answer.lat, guess.lat),
-          south: Math.min(answer.lat, guess.lat),
-          east: Math.max(answer.lng, guess.lng),
-          west: Math.min(answer.lng, guess.lng),
-        },
-        RESULT_PADDING_PX,
-      )
-    }
+    this.showReviewOverview()
+    if (this.played.length > 0) this.showPlayedPanorama(0)
+    this.watchMapSize()
+  }
+
+  focusReview(index: number): void {
+    const round = this.played[index]
+    if (!round) throw new Error(`ラウンド ${index + 1} はありません`)
+    this.showPlayedPanorama(index)
+    this.emphasize(index)
+    this.reviewFocus = index
+    this.fitReview()
+  }
+
+  showReviewOverview(): void {
+    this.emphasize(null)
+    this.reviewFocus = null
+    this.fitReview()
   }
 
   clearRound(): void {
     this.removeRoundMarks()
+    this.removeReviewMarks()
     this.locked = false
     this.map?.fitBounds(this.bounds, 0)
   }
@@ -358,8 +433,12 @@ export class GoogleMapProvider implements MapProvider {
     for (const handle of this.handles.splice(0)) handle.remove()
     this.stopKeyGuard?.()
     this.stopKeyGuard = null
+    this.stopResizeWatch?.()
+    this.stopResizeWatch = null
     this.roundPano = null
+    this.played.length = 0
     this.removeRoundMarks()
+    this.removeReviewMarks()
     this.outside?.setMap(null)
     this.outside = null
     this.panorama?.setVisible(false)
@@ -388,6 +467,74 @@ export class GoogleMapProvider implements MapProvider {
       this.guessPin.setMap(this.map)
     }
     for (const listener of this.listeners) listener(guess)
+  }
+
+  /** 点がとても近いときは寄せすぎない大きさで、そうでなければ全部が入るように地図を映す */
+  private fitAround(points: readonly LatLng[]): void {
+    const map = this.map
+    if (!map || points.length === 0) return
+    const north = Math.max(...points.map((p) => p.lat))
+    const south = Math.min(...points.map((p) => p.lat))
+    const east = Math.max(...points.map((p) => p.lng))
+    const west = Math.min(...points.map((p) => p.lng))
+    if (haversineDistanceMeters({ lat: south, lng: west }, { lat: north, lng: east }) < CLOSE_RESULT_METERS) {
+      map.setCenter(points[0]!)
+      map.setZoom(CLOSE_RESULT_ZOOM)
+    } else {
+      map.fitBounds({ north, south, east, west }, RESULT_PADDING_PX)
+    }
+  }
+
+  /** ふりかえりで、見ているラウンド（または全体）が入るように地図を映す */
+  private fitReview(): void {
+    const round = this.reviewFocus === null ? null : this.played[this.reviewFocus]
+    const points = round ? [round.answer, round.guess] : this.played.flatMap((r) => [r.answer, r.guess])
+    this.fitAround(points)
+  }
+
+  /**
+   * 最終結果の画面では地図の欄の大きさが変わる（ふりかえりを始めた直後や、画面を回したとき）。
+   * 大きさが変わったら、映す範囲を合わせ直す。地図が自分の大きさを知るのを待ってから（次の描画で）合わせる。
+   */
+  private watchMapSize(): void {
+    const element = this.targets?.map
+    if (!element || typeof ResizeObserver === 'undefined' || this.stopResizeWatch) return
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => this.fitReview())
+    })
+    observer.observe(element)
+    this.stopResizeWatch = () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }
+
+  private showPlayedPanorama(index: number): void {
+    const round = this.played[index]
+    if (!round || !this.panorama) return
+    this.panorama.setPano(round.pano)
+    this.panorama.setPov(round.pov)
+    this.panorama.setZoom(0)
+  }
+
+  private emphasize(index: number | null): void {
+    this.reviewMarks.forEach((marks, i) => {
+      const emphasis: Emphasis = index === null ? 'normal' : i === index ? 'active' : 'muted'
+      marks.answer.setEmphasis(emphasis)
+      marks.guess.setEmphasis(emphasis)
+      marks.line.setOptions({ icons: dottedLine(LINE_OPACITY[emphasis]) })
+    })
+  }
+
+  private removeReviewMarks(): void {
+    for (const marks of this.reviewMarks) {
+      marks.answer.setMap(null)
+      marks.guess.setMap(null)
+      marks.line.setMap(null)
+    }
+    this.reviewMarks = []
   }
 
   private removeRoundMarks(): void {

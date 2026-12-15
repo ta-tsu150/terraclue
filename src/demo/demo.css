@@ -71,3 +71,22 @@
 .demo-pin--answer {
   background: #dc2626;
 }
+
+/* ふりかえり：正解のピンにラウンドの番号を入れる。見ているラウンドを目立たせ、ほかを薄くする */
+.demo-pin--numbered {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  color: #fff;
+  font: 700 11px/1 var(--sans);
+}
+
+.demo-review--muted {
+  opacity: 0.35;
+}
+
+.demo-review--active {
+  z-index: 1;
+}

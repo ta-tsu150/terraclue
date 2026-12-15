@@ -105,6 +105,27 @@ export class GameSession {
     return result
   }
 
+  /** ゲームの後のふりかえりを始める（MapProvider.startReview） */
+  startReview(): void {
+    if (!this.isFinished) throw new Error('ふりかえりは、ゲームが終わってからです')
+    this.provider.startReview()
+  }
+
+  /** ふりかえりで、ラウンド（0 から）を見る */
+  focusReview(index: number): void {
+    if (!this.isFinished) throw new Error('ふりかえりは、ゲームが終わってからです')
+    if (!Number.isInteger(index) || index < 0 || index >= this.results.length) {
+      throw new Error(`ラウンド ${index + 1} はありません`)
+    }
+    this.provider.focusReview(index)
+  }
+
+  /** ふりかえりで、地図を全ラウンドが見える範囲に戻す */
+  showReviewOverview(): void {
+    if (!this.isFinished) throw new Error('ふりかえりは、ゲームが終わってからです')
+    this.provider.showReviewOverview()
+  }
+
   destroy(): void {
     this.stopListening()
     this.provider.destroy()

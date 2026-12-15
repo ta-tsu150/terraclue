@@ -18,3 +18,23 @@
 .map-pin--answer {
   background: #dc2626;
 }
+
+/* ふりかえり：正解のピンにラウンドの番号を入れる。見ているラウンドを目立たせ、ほかを薄くする */
+.map-pin--numbered {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  color: #fff;
+  font: 700 12px/1 system-ui, sans-serif;
+}
+
+.map-pin--muted {
+  opacity: 0.4;
+}
+
+.map-pin--active {
+  z-index: 1;
+  transform: scale(1.2);
+}

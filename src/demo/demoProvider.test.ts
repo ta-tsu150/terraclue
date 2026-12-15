@@ -87,6 +87,34 @@ describe('DemoMapProvider', () => {
     expect(panorama.textContent).not.toContain('136.456')
   })
 
+  it('ふりかえりでは、遊んだラウンドの正解（番号付き）と回答を全部出し、選んだラウンドを目立たせる', async () => {
+    const { provider, panorama, map, board } = await mounted()
+    const guesses: unknown[] = []
+    provider.onGuess((guess) => guesses.push(guess))
+    const hues: string[] = []
+    for (const id of ['a', 'b']) {
+      provider.clearRound()
+      await provider.showPanorama({ id, regionId: 'r', lat: 35.4, lng: 136.4, enabled: true })
+      hues.push(panorama.querySelector<HTMLElement>('.demo-pano')!.style.getPropertyValue('--demo-hue'))
+      provider.showResult({ lat: 35.4, lng: 136.4 }, { lat: 35.5, lng: 136.5 })
+    }
+    provider.startReview()
+    const hue = () => panorama.querySelector<HTMLElement>('.demo-pano')!.style.getPropertyValue('--demo-hue')
+    expect([...map.querySelectorAll('.demo-pin--answer')].map((pin) => pin.textContent)).toEqual(['1', '2'])
+    expect(map.querySelectorAll('.demo-pin--guess')).toHaveLength(2)
+    expect(hue()).toBe(hues[0])
+
+    provider.focusReview(1)
+    expect(hue()).toBe(hues[1])
+    expect(map.querySelectorAll('.demo-review--muted').length).toBeGreaterThan(0)
+    expect(map.querySelector('.demo-pin--answer.demo-review--active')?.textContent).toBe('2')
+    provider.showReviewOverview()
+    expect(map.querySelectorAll('.demo-review--muted')).toHaveLength(0)
+
+    board.dispatchEvent(new MouseEvent('click', { clientX: 10, clientY: 10 }))
+    expect(guesses).toEqual([])
+  })
+
   it('destroy で中身を片付ける', async () => {
     const { provider, panorama, map } = await mounted()
     provider.destroy()

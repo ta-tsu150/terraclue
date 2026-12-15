@@ -17,6 +17,8 @@ export class FakeMapProvider implements MapProvider {
   readonly shown: Spot[] = []
   readonly results: { answer: LatLng; guess: LatLng }[] = []
   mountCount = 0
+  /** ふりかえりの操作の記録（'start'・'overview'・見たラウンドの番号） */
+  readonly reviewLog: (number | 'start' | 'overview')[] = []
   private readonly listeners = new Set<(guess: LatLng) => void>()
   private readonly failureListeners = new Set<(error: Error) => void>()
 
@@ -63,6 +65,18 @@ export class FakeMapProvider implements MapProvider {
   }
 
   clearRound(): void {}
+
+  startReview(): void {
+    this.reviewLog.push('start')
+  }
+
+  focusReview(index: number): void {
+    this.reviewLog.push(index)
+  }
+
+  showReviewOverview(): void {
+    this.reviewLog.push('overview')
+  }
 
   destroy(): void {
     this.listeners.clear()

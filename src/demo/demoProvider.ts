@@ -35,6 +35,11 @@ export class DemoMapProvider implements MapProvider {
   private mapEl: HTMLElement | null = null
   private layer: HTMLElement | null = null
   private locked = false
+  /** 今のラウンドの板の色 */
+  private currentHue = 0
+  /** 遊んだラウンド（ふりかえりで使う） */
+  private readonly played: { answer: LatLng; guess: LatLng; hue: number }[] = []
+  private reviewPins: HTMLElement[][] = []
 
   constructor(bounds: Bounds) {
     this.bounds = bounds
@@ -61,8 +66,8 @@ export class DemoMapProvider implements MapProvider {
   }
 
   async showPanorama(spot: Spot): Promise<LatLng> {
-    const pano = this.panoramaEl?.querySelector<HTMLElement>('.demo-pano')
-    if (pano) pano.style.setProperty('--demo-hue', String(hueOf(spot.id)))
+    this.currentHue = hueOf(spot.id)
+    this.setHue(this.currentHue)
     return { lat: spot.lat, lng: spot.lng }
   }
 
@@ -74,6 +79,64 @@ export class DemoMapProvider implements MapProvider {
   showResult(answer: LatLng, guess: LatLng): void {
     if (!this.layer) return
     this.locked = true
+    this.played.push({ answer, guess, hue: this.currentHue })
+    this.layer.append(this.createLine(answer, guess), this.createPin(answer, 'answer'))
+  }
+
+  clearRound(): void {
+    this.layer?.replaceChildren()
+    this.reviewPins = []
+    this.locked = false
+  }
+
+  startReview(): void {
+    if (!this.layer) return
+    this.locked = true
+    this.layer.replaceChildren()
+    this.reviewPins = this.played.map((round, index) => {
+      const line = this.createLine(round.answer, round.guess)
+      const guess = this.createPin(round.guess, 'guess')
+      const answer = this.createPin(round.answer, 'answer', String(index + 1))
+      this.layer!.append(line, guess, answer)
+      return [line as unknown as HTMLElement, guess, answer]
+    })
+    if (this.played[0]) this.setHue(this.played[0].hue)
+  }
+
+  focusReview(index: number): void {
+    const round = this.played[index]
+    if (!round) throw new Error(`ラウンド ${index + 1} はありません`)
+    this.setHue(round.hue)
+    this.reviewPins.forEach((elements, i) => {
+      for (const element of elements) {
+        element.classList.toggle('demo-review--active', i === index)
+        element.classList.toggle('demo-review--muted', i !== index)
+      }
+    })
+  }
+
+  showReviewOverview(): void {
+    for (const element of this.reviewPins.flat()) {
+      element.classList.remove('demo-review--active', 'demo-review--muted')
+    }
+  }
+
+  destroy(): void {
+    this.listeners.clear()
+    this.mapEl?.querySelector<HTMLElement>('.demo-map')?.removeEventListener('click', this.handleClick)
+    this.panoramaEl?.replaceChildren()
+    this.mapEl?.replaceChildren()
+    this.panoramaEl = null
+    this.mapEl = null
+    this.layer = null
+    this.reviewPins = []
+  }
+
+  private setHue(hue: number): void {
+    this.panoramaEl?.querySelector<HTMLElement>('.demo-pano')?.style.setProperty('--demo-hue', String(hue))
+  }
+
+  private createLine(answer: LatLng, guess: LatLng): SVGSVGElement {
     const a = latLngToPercent(answer, this.bounds)
     const g = latLngToPercent(guess, this.bounds)
     const svg = document.createElementNS(SVG_NS, 'svg')
@@ -87,22 +150,7 @@ export class DemoMapProvider implements MapProvider {
     line.setAttribute('y2', String(g.top))
     line.setAttribute('vector-effect', 'non-scaling-stroke')
     svg.append(line)
-    this.layer.append(svg, this.createPin(answer, 'answer'))
-  }
-
-  clearRound(): void {
-    this.layer?.replaceChildren()
-    this.locked = false
-  }
-
-  destroy(): void {
-    this.listeners.clear()
-    this.mapEl?.querySelector<HTMLElement>('.demo-map')?.removeEventListener('click', this.handleClick)
-    this.panoramaEl?.replaceChildren()
-    this.mapEl?.replaceChildren()
-    this.panoramaEl = null
-    this.mapEl = null
-    this.layer = null
+    return svg
   }
 
   private readonly handleClick = (event: MouseEvent): void => {
@@ -119,10 +167,14 @@ export class DemoMapProvider implements MapProvider {
     for (const listener of this.listeners) listener(guess)
   }
 
-  private createPin(point: LatLng, kind: 'guess' | 'answer'): HTMLElement {
+  private createPin(point: LatLng, kind: 'guess' | 'answer', label?: string): HTMLElement {
     const { left, top } = latLngToPercent(point, this.bounds)
     const pin = document.createElement('div')
     pin.className = `demo-pin demo-pin--${kind}`
+    if (label) {
+      pin.classList.add('demo-pin--numbered')
+      pin.textContent = label
+    }
     pin.style.left = `${left}%`
     pin.style.top = `${top}%`
     pin.title = kind === 'guess' ? 'あなたの回答' : '正解'

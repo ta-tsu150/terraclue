@@ -5,7 +5,7 @@ import { GameSession } from '../game/session'
 import type { Spot } from '../game/spots'
 import { createAuthFailureHub } from './authFailure'
 import { signedRingArea } from '../game/geo'
-import { AUTH_FAILURE_MESSAGE, GoogleMapProvider, MAP_OPTIONS, outsidePaths, PANORAMA_OPTIONS, type GoogleLibraries } from './googleProvider'
+import { AUTH_FAILURE_MESSAGE, GoogleMapProvider, googleMapsPanoramaUrl, MAP_OPTIONS, outsidePaths, PANORAMA_OPTIONS, type GoogleLibraries } from './googleProvider'
 
 /**
  * Maps JavaScript API のフェイク。通信せず、作られたインスタンスと呼ばれた操作を記録する。
@@ -78,6 +78,10 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
     setPov(pov: { heading: number; pitch: number }) {
       this.pov = pov
     }
+    optionChanges: unknown[] = []
+    setOptions(options: unknown) {
+      this.optionChanges.push(options)
+    }
     setZoom() {}
     setVisible(visible: boolean) {
       this.visible = visible
@@ -108,12 +112,15 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
   }
 
   class FakePolyline {
-    options: { path: LatLng[] }
+    options: { path: LatLng[]; icons?: { icon: { strokeOpacity: number } }[] }
     map: unknown
     constructor(options: { path: LatLng[]; map: unknown }) {
       this.options = options
       this.map = options.map
       created.polylines.push(this)
+    }
+    setOptions(options: object) {
+      this.options = { ...this.options, ...options }
     }
     setMap(map: unknown) {
       this.map = map
@@ -134,6 +141,7 @@ function createFakeGoogle(panoramas: Record<string, { pano: string; position: La
   }
 
   class FakeOverlay {
+    element?: HTMLElement
     map: unknown = null
     constructor() {
       created.overlays.push(this)
@@ -339,6 +347,91 @@ describe('GoogleMapProvider', () => {
     expect(guesses).toHaveLength(2)
     // ラウンドの始めには、出題地域の範囲を映し直す
     expect(map.fitBoundsCalls.at(-1)).toEqual(bounds)
+  })
+
+  it('正解の場所の、Google マップのストリートビューへのリンクを作る', () => {
+    expect(googleMapsPanoramaUrl({ lat: 35.01234567, lng: 136.6 })).toBe(
+      'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=35.012346,136.600000',
+    )
+  })
+
+  describe('ふりかえり', () => {
+    const answers = [
+      { answer: { lat: 35.1001, lng: 136.1001 }, guess: { lat: 35.3, lng: 136.3 } },
+      { answer: { lat: 35.2, lng: 136.2 }, guess: { lat: 35.25, lng: 136.1 } },
+    ]
+
+    async function playTwoRounds() {
+      const context = await setup()
+      const { provider, created } = context
+      const povs: unknown[] = []
+      for (const [i, s] of [spot('a', 35.1, 136.1), spot('b', 35.2, 136.2)].entries()) {
+        provider.clearRound()
+        await provider.showPanorama(s)
+        povs.push(created.panoramas[0]!.pov)
+        provider.showResult(answers[i]!.answer, answers[i]!.guess)
+      }
+      return { ...context, povs }
+    }
+
+    it('遊んだラウンドの正解（番号付き）と回答を全部描き、全体を映して、1ラウンド目の風景に戻す。作り直さない', async () => {
+      const { provider, created } = await playTwoRounds()
+      const map = created.maps[0]!
+      const panorama = created.panoramas[0]!
+      provider.startReview()
+      const shown = created.overlays.filter((overlay) => overlay.map === map)
+      expect(shown).toHaveLength(4)
+      expect(shown.map((overlay) => overlay.element?.textContent)).toEqual(['', '1', '', '2'])
+      expect(created.polylines.filter((line) => line.map === map).map((line) => line.options.path)).toEqual(
+        answers.map((round) => [round.answer, round.guess]),
+      )
+      expect(map.fitBoundsCalls.at(-1)).toEqual({ north: 35.3, south: 35.1001, east: 136.3, west: 136.1 })
+      expect(panorama.pano).toBe('p1')
+      expect(created.maps).toHaveLength(1)
+      expect(created.panoramas).toHaveLength(1)
+    })
+
+    it('ラウンドを選ぶと、その風景と向きに戻し、地図をそのラウンドに寄せて、ほかを薄くする', async () => {
+      const { provider, created, povs } = await playTwoRounds()
+      provider.startReview()
+      const panorama = created.panoramas[0]!
+      expect(panorama.pov).toEqual(povs[0])
+      panorama.setPov({ heading: 123, pitch: 4 })
+      provider.focusReview(1)
+      expect(panorama.pano).toBe('p2')
+      expect(panorama.pov).toEqual(povs[1])
+      const map = created.maps[0]!
+      expect(map.fitBoundsCalls.at(-1)).toEqual({ north: 35.25, south: 35.2, east: 136.2, west: 136.1 })
+      const pins = created.overlays.filter((overlay) => overlay.map === map).map((overlay) => overlay.element!.className)
+      expect(pins.filter((name) => name.includes('map-pin--muted'))).toHaveLength(2)
+      expect(pins.filter((name) => name.includes('map-pin--active'))).toHaveLength(2)
+      expect(() => provider.focusReview(2)).toThrow()
+
+      // 全体に戻すと、薄くしたのも戻す
+      provider.showReviewOverview()
+      expect(created.overlays.some((overlay) => overlay.element?.className.includes('map-pin--muted'))).toBe(false)
+      expect(map.fitBoundsCalls.at(-1)).toEqual({ north: 35.3, south: 35.1001, east: 136.3, west: 136.1 })
+    })
+
+    it('ふりかえりでは風景の中を動ける（戻さない・キーを止めない）。地図にピンは置けない', async () => {
+      const { provider, created, targets } = await playTwoRounds()
+      const guesses: LatLng[] = []
+      provider.onGuess((guess) => guesses.push(guess))
+      provider.startReview()
+      const panorama = created.panoramas[0]!
+      expect(panorama.optionChanges).toEqual([{ linksControl: true, clickToGo: true }])
+      panorama.pano = 'next-door'
+      panorama.trigger('pano_changed')
+      expect(panorama.pano).toBe('next-door')
+      const inner = document.createElement('div')
+      targets.panorama.appendChild(inner)
+      const reached: string[] = []
+      inner.addEventListener('keydown', (event) => reached.push(event.key))
+      inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+      expect(reached).toEqual(['ArrowUp'])
+      created.maps[0]!.trigger('click', click({ lat: 35.5, lng: 136.5 }))
+      expect(guesses).toEqual([])
+    })
   })
 
   it('正解と回答がとても近いときは、寄せすぎない大きさで正解を映す', async () => {

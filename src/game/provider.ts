@@ -30,6 +30,16 @@ export interface MapProvider {
    * 失敗が起きない実装（デモ版など）は持たなくてよい。
    */
   onFailure?(listener: (error: Error) => void): () => void
+  /**
+   * ゲームの後のふりかえりを始める。遊んだラウンド（showResult を呼んだ順）の正解と回答を地図に全部出し、
+   * 地図を全体が見える範囲にして、1ラウンド目の風景に戻す。ふりかえりでは風景の中を動ける。
+   * 地図とパノラマは作り直さない（費用の約束のとおり、読み込みは増えない）。
+   */
+  startReview(): void
+  /** ふりかえりで、ラウンド（0 から）の風景を出し、地図をそのラウンドの正解と回答に寄せる */
+  focusReview(index: number): void
+  /** ふりかえりで、地図を全ラウンドの正解と回答が見える範囲に戻す（風景はそのまま） */
+  showReviewOverview(): void
   /** ゲームを終えるときに後片付けする */
   destroy(): void
 }
