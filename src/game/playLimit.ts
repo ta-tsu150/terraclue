@@ -1,3 +1,5 @@
+import { browserStorage, type SimpleStorage } from './storage'
+
 /**
  * 1つのブラウザで1日に遊べるゲーム数の上限。
  *
@@ -14,7 +16,7 @@ export interface PlayLimit {
   consume(): boolean
 }
 
-type PlayStorage = Pick<Storage, 'getItem' | 'setItem'>
+type PlayStorage = SimpleStorage
 
 export interface PlayLimitOptions {
   limit: number
@@ -68,21 +70,5 @@ export function createPlayLimit(options: PlayLimitOptions): PlayLimit {
       }
       return true
     },
-  }
-}
-
-function browserStorage(): PlayStorage {
-  try {
-    const storage = window.localStorage
-    const probe = 'terraclue:probe'
-    storage.setItem(probe, '1')
-    storage.removeItem(probe)
-    return storage
-  } catch {
-    const memory = new Map<string, string>()
-    return {
-      getItem: (key) => memory.get(key) ?? null,
-      setItem: (key, value) => void memory.set(key, value),
-    }
   }
 }
