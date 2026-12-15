@@ -79,7 +79,10 @@ const verdict = computed(() => {
       />
     </div>
     <aside class="game__side">
-      <header class="game__status">
+      <header
+        v-if="props.phase !== 'final'"
+        class="game__status"
+      >
         <span class="game__round">
           ラウンド {{ props.roundNumber }} / {{ props.rounds }}
           <span
@@ -106,7 +109,15 @@ const verdict = computed(() => {
         ref="map"
         class="game__map"
       />
+      <!-- 最終結果では、地図とパノラマはそのまま残し（ふりかえりに使う）、この欄だけを結果に替える -->
       <section
+        v-if="props.phase === 'final'"
+        class="game__panel game__panel--final"
+      >
+        <slot name="final" />
+      </section>
+      <section
+        v-else
         class="game__panel"
         aria-live="polite"
       >
@@ -425,6 +436,25 @@ const verdict = computed(() => {
   font-size: 0.9rem;
 }
 
+/* ---------- 最終結果（ふりかえり） ---------- */
+
+/* PC：左に風景、右に地図と結果。結果の欄だけをスクロールする */
+.game--final {
+  grid-template-columns: minmax(0, 1fr) 26rem;
+}
+
+.game--final .game__side {
+  grid-template-rows: minmax(14rem, 40%) minmax(0, 1fr);
+}
+
+.game__panel--final {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 /* スマートフォン：上に風景、下に地図。回答ボタンまでスクロールせずに届くよう、全体を画面の高さに収める */
 @media (max-width: 768px) {
   .game {
@@ -449,6 +479,21 @@ const verdict = computed(() => {
 
   .game__score {
     font-size: 1.5rem;
+  }
+
+  /* 最終結果：風景と地図は画面の上に残し、下の結果だけをスクロールする（選んだラウンドがすぐ見えるように） */
+  .game--final {
+    grid-template-columns: 1fr;
+    grid-template-rows: 30dvh minmax(0, 1fr);
+  }
+
+  .game--final .game__side {
+    grid-template-rows: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  }
+
+  .game__panel--final {
+    min-height: 0;
+    padding: 0;
   }
 }
 </style>

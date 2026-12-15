@@ -8,6 +8,11 @@ import type { GameSetup } from '../game/setup'
  */
 export type GamePhase = 'home' | 'loading' | 'guessing' | 'roundResult' | 'final' | 'error'
 
+/*
+ * 最終結果（final）でも、地図とパノラマは片付けずに残し、ふりかえりに使う（作り直さないので、読み込みは増えない）。
+ * ホームへ戻る・もう一度遊ぶ・画面を離れるときに片付ける。
+ */
+
 /**
  * GameSession を画面から使うためのつなぎ。
  *
@@ -35,6 +40,12 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
   const results = shallowRef<readonly RoundResult[]>([])
   const errorMessage = ref('')
   const rounds = extras.rounds ?? 5
+  /** 何ゲーム目か。ゲームの画面は、ゲームごとに作り直す（地図の要素を新しくして、ready から始める） */
+  const gameId = ref(0)
+  /** ふりかえりで見ているラウンド（0 から） */
+  const reviewIndex = ref(0)
+  /** ふりかえりで、地図に全ラウンドを映しているか */
+  const reviewOverview = ref(true)
 
   /** 今日あと何ゲーム遊べるか。数えないとき（デモ版）は null */
   const playsLeft = ref<number | null>(playLimit?.remaining() ?? null)
@@ -55,6 +66,7 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
       phase.value = 'home'
       return
     }
+    gameId.value += 1
     results.value = []
     roundNumber.value = 0
     hasGuess.value = false
@@ -104,7 +116,14 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
   async function next(): Promise<void> {
     if (!session || phase.value !== 'roundResult') return
     if (session.isFinished) {
-      dispose()
+      try {
+        session.startReview()
+      } catch (error) {
+        fail(error)
+        return
+      }
+      reviewIndex.value = 0
+      reviewOverview.value = true
       phase.value = 'final'
       return
     }
@@ -114,6 +133,26 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
     } catch (error) {
       fail(error)
     }
+  }
+
+  /** ふりかえりで、ラウンド（0 から）の風景と地図に切り替える */
+  function selectReview(index: number): void {
+    if (!session || phase.value !== 'final') return
+    try {
+      session.focusReview(index)
+    } catch (error) {
+      fail(error)
+      return
+    }
+    reviewIndex.value = index
+    reviewOverview.value = false
+  }
+
+  /** ふりかえりで、地図を全ラウンドが見える範囲に戻す */
+  function showReviewOverview(): void {
+    if (!session || phase.value !== 'final') return
+    session.showReviewOverview()
+    reviewOverview.value = true
   }
 
   function backHome(): void {
@@ -161,6 +200,9 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
     rounds,
     playsLeft,
     dailyLimit: playLimit?.limit ?? null,
+    gameId,
+    reviewIndex,
+    reviewOverview,
     roundNumber,
     hasGuess,
     results,
@@ -172,6 +214,8 @@ export function useGame(getSetup: () => GameSetup, extras: GameExtras = {}) {
     begin,
     confirm,
     next,
+    selectReview,
+    showReviewOverview,
     backHome,
     dispose,
   }

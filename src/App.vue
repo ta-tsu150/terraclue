@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import BrandMark from './components/BrandMark.vue'
-import FinalScreen from './components/FinalScreen.vue'
 import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import IntroOverlay from './components/IntroOverlay.vue'
+import ResultPanel from './components/ResultPanel.vue'
 import { useGame } from './composables/useGame'
 import { useRegionTheme } from './composables/useRegionTheme'
 import type { PlayLimit } from './game/playLimit'
-import { regionLabel, type RegionChoice } from './game/setup'
+import type { RegionChoice } from './game/setup'
 
 const props = defineProps<{
   /** ホームで選べる出題地域（1つ以上）。地図サービス・地点・採点を地域ごとに持つ */
@@ -38,7 +38,6 @@ const selectedRegionId = ref(
 const selectedRegion = computed(
   () => props.regions.find((region) => region.id === selectedRegionId.value) ?? props.regions[0]!,
 )
-const selectedRegionLabel = computed(() => regionLabel(selectedRegion.value))
 
 // 地域を選ぶと、ページ全体のテーマの色が変わる
 useRegionTheme(computed(() => selectedRegion.value.theme))
@@ -50,7 +49,20 @@ const game = useGame(() => selectedRegion.value, {
   roundIntroMs: props.roundIntroMs,
   rounds: props.rounds,
 })
-const { phase, playsLeft, roundNumber, hasGuess, lastResult, totalScore, isLastRound, results, errorMessage } = game
+const {
+  phase,
+  playsLeft,
+  roundNumber,
+  hasGuess,
+  lastResult,
+  totalScore,
+  isLastRound,
+  results,
+  errorMessage,
+  gameId,
+  reviewIndex,
+  reviewOverview,
+} = game
 
 onBeforeUnmount(() => game.dispose())
 </script>
@@ -76,8 +88,13 @@ onBeforeUnmount(() => game.dispose())
       :credits="props.credits ?? []"
       @start="game.requestStart"
     />
+    <!--
+      最終結果もゲームの画面の中に出す（地図とパノラマを残して、ふりかえりに使うため）。
+      ゲームごとに key を変えて作り直す（もう一度遊ぶとき、新しい地図の要素で始める）
+    -->
     <GameScreen
-      v-else-if="phase === 'loading' || phase === 'guessing' || phase === 'roundResult'"
+      v-else-if="phase === 'loading' || phase === 'guessing' || phase === 'roundResult' || phase === 'final'"
+      :key="gameId"
       :phase="phase"
       :round-number="roundNumber"
       :rounds="game.rounds"
@@ -89,16 +106,22 @@ onBeforeUnmount(() => game.dispose())
       @confirm="game.confirm"
       @next="game.next"
       @quit="game.backHome"
-    />
-    <FinalScreen
-      v-else-if="phase === 'final'"
-      :results="results"
-      :rounds="game.rounds"
-      :total-score="totalScore"
-      :region-label="selectedRegionLabel"
-      @replay="game.requestStart"
-      @home="game.backHome"
-    />
+    >
+      <template #final>
+        <ResultPanel
+          :results="results"
+          :rounds="game.rounds"
+          :total-score="totalScore"
+          :region="selectedRegion"
+          :review-index="reviewIndex"
+          :review-overview="reviewOverview"
+          @select="game.selectReview"
+          @overview="game.showReviewOverview"
+          @replay="game.requestStart"
+          @home="game.backHome"
+        />
+      </template>
+    </GameScreen>
     <main
       v-else-if="phase === 'error'"
       class="error"

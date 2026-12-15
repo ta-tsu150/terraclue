@@ -1,3 +1,4 @@
+import type { Bounds, LatLng } from './geo'
 import type { MapProvider } from './provider'
 import type { GameOptions } from './session'
 import type { Spot } from './spots'
@@ -22,6 +23,18 @@ export interface RegionChoice extends GameSetup {
   name: string
   /** テーマの色（明るい画面・暗い画面）。ないときは、いつもの橙 */
   theme?: { light: string; dark: string }
+  /**
+   * 地域の形（結果カードに描く）。bounds はカードに映す範囲、credit は形のデータの出典。
+   * land を渡すと、境界のうち陸と重なるところだけを描く（境界が海の上を含む地域のため）
+   */
+  outline?: {
+    area: readonly (readonly LatLng[])[]
+    land?: readonly (readonly LatLng[])[]
+    bounds: Bounds
+    credit: string
+  }
+  /** ふりかえりで、正解の場所を地図サービスで開くリンク。デモ版では持たない */
+  placeLink?: (point: LatLng) => string
 }
 
 /** 画面に出す地域名（「三重県 川越町」） */

@@ -37,7 +37,7 @@ async function chooseProvider(): Promise<{
   // キーの条件を if にも書くのは、キーなしのビルドで Google 版のコードを丸ごと落とすため
   if (import.meta.env.VITE_GOOGLE_MAPS_API_KEY && kind === 'google') {
     // Google 版のコードと地域のデータは、使うときだけ読み込む（デモ版の JS に含めない）
-    const [{ GoogleMapProvider }, { REGIONS, DEFAULT_REGION_ID, BOUNDARY_CREDIT, randomSpotsFor }] = await Promise.all([
+    const [{ GoogleMapProvider, googleMapsPanoramaUrl }, { REGIONS, DEFAULT_REGION_ID, BOUNDARY_CREDIT, randomSpotsFor }] = await Promise.all([
       import('./maps/googleProvider'),
       import('./regions/regions'),
     ])
@@ -47,6 +47,8 @@ async function chooseProvider(): Promise<{
         prefecture: region.prefecture,
         name: region.name,
         theme: region.theme,
+        outline: { area: region.area, land: region.land, bounds: region.mapBounds, credit: BOUNDARY_CREDIT },
+        placeLink: googleMapsPanoramaUrl,
         createProvider: () =>
           new GoogleMapProvider({
             bounds: region.mapBounds,

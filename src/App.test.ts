@@ -86,11 +86,32 @@ describe('App', () => {
     await button(wrapper, '最終結果へ').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('結果')
-    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
-    // 地図とパノラマは1ゲームで1回だけ作られ、最後に片付けられる
+    expect(wrapper.text()).toContain('ふりかえり')
+    const rounds = () => wrapper.findAll('.result__round')
+    expect(rounds()).toHaveLength(2)
+    expect(rounds()[1]!.text()).toContain('1.1 km')
+    // 結果でも地図とパノラマを残して、ふりかえりに使う（1ゲームで作るのは1回だけ）
     expect(provider.mountCount).toBe(1)
     expect(provider.shown).toHaveLength(2)
+    expect(provider.reviewLog).toEqual(['start'])
+    expect(rounds()[0]!.attributes('aria-current')).toBe('true')
+
+    // ラウンドを選ぶと、その場所に切り替わる
+    await rounds()[1]!.trigger('click')
+    expect(provider.reviewLog).toEqual(['start', 1])
+    expect(rounds()[1]!.attributes('aria-current')).toBe('true')
+    expect(rounds()[0]!.attributes('aria-current')).toBeUndefined()
+    expect(button(wrapper, '地図で全体を見る').attributes('aria-pressed')).toBe('false')
+    await button(wrapper, '地図で全体を見る').trigger('click')
+    expect(provider.reviewLog).toEqual(['start', 1, 'overview'])
+    expect(button(wrapper, '地図で全体を見る').attributes('aria-pressed')).toBe('true')
+    // デモ版（リンクを持たない地域）では、外の地図へのリンクを出さない
+    expect(wrapper.find('.result__link').exists()).toBe(false)
+    // テキストをコピーする機能はなくした
+    expect(wrapper.findAll('button').some((b) => b.text() === '結果をコピー')).toBe(false)
+
+    await button(wrapper, 'ホームへ').trigger('click')
+    expect(wrapper.text()).toContain('はじめる')
   })
 
   it('ピンを置くまで回答できない', async () => {
@@ -270,6 +291,12 @@ describe('App', () => {
         prefecture: '三重県',
         name,
         theme: { light, dark },
+        outline: {
+          area: [[{ lat: 35, lng: 136 }, { lat: 35.1, lng: 136 }, { lat: 35.1, lng: 136.1 }]],
+          bounds: { south: 35, north: 35.1, west: 136, east: 136.1 },
+          credit: '境界の出典',
+        },
+        placeLink: (point) => `https://maps.example/?at=${point.lat},${point.lng}`,
         createProvider: () => {
           made.push(id)
           const provider = new FakeMapProvider()
@@ -304,7 +331,7 @@ describe('App', () => {
       wrapper.unmount()
     })
 
-    it('別の地域を選ぶとテーマの色が変わり、その地域でゲームが始まる。結果の文に地域名が入る', async () => {
+    it('別の地域を選ぶとテーマの色が変わり、その地域でゲームが始まる', async () => {
       const { wrapper, made } = setupRegions()
       await radios(wrapper)[0]!.trigger('click')
       expect(radios(wrapper)[0]!.attributes('aria-checked')).toBe('true')
@@ -337,7 +364,7 @@ describe('App', () => {
       wrapper.unmount()
     })
 
-    it('最後まで遊ぶと、結果と結果の文に地域名が出る。採点はその地域の尺度', async () => {
+    it('最後まで遊ぶと、結果に地域名が出て、正解の場所を開くリンクがある。採点はその地域の尺度', async () => {
       const { wrapper, providers } = setupRegions()
       await button(wrapper, 'はじめる').trigger('click')
       await flushPromises()
@@ -350,17 +377,112 @@ describe('App', () => {
       expect(wrapper.text()).toMatch(/1,8\d\d点/)
       await button(wrapper, '最終結果へ').trigger('click')
       await flushPromises()
-      expect(wrapper.get('.final__region').text()).toBe('三重県 川越町')
-      const writeText = vi.fn<(text: string) => Promise<void>>(async () => {})
-      vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
-      try {
-        await button(wrapper, '結果をコピー').trigger('click')
-        await flushPromises()
-        expect(String(writeText.mock.calls[0]?.[0]).split('\n')[0]).toMatch(/^TerraClue（三重県 川越町） /)
-      } finally {
-        vi.unstubAllGlobals()
-      }
+      expect(wrapper.get('.result__region').text()).toBe('三重県 川越町')
+      const link = wrapper.get('.result__link')
+      expect(link.attributes('href')).toBe(`https://maps.example/?at=${answer.lat},${answer.lng}`)
+      expect(link.attributes('target')).toBe('_blank')
+      expect(link.attributes('rel')).toContain('noopener')
       wrapper.unmount()
+    })
+
+    describe('結果カード', () => {
+      async function playToFinal() {
+        const context = setupRegions()
+        const { wrapper, providers } = context
+        await button(wrapper, 'はじめる').trigger('click')
+        await flushPromises()
+        providers[0]!.placeGuess(providers[0]!.shown[0]!)
+        await flushPromises()
+        await button(wrapper, '回答する').trigger('click')
+        await button(wrapper, '最終結果へ').trigger('click')
+        await flushPromises()
+        return context
+      }
+
+      /** happy-dom の Canvas は描けないので、描いた文字を記録するフェイクに差し替える */
+      function stubCanvas() {
+        const texts: string[] = []
+        const ctx = new Proxy({} as Record<string, unknown>, {
+          get: (object, key: string) => {
+            if (key === 'fillText') return (text: string) => texts.push(text)
+            if (key === 'measureText') return (text: string) => ({ width: text.length * 20 })
+            if (key === 'createLinearGradient') return () => ({ addColorStop: () => {} })
+            return key in object ? object[key] : () => {}
+          },
+          set: (object, key: string, value) => {
+            object[key] = value
+            return true
+          },
+        })
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never)
+        vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
+          callback(new Blob(['png'], { type: 'image/png' })),
+        )
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:card')
+        vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+        return texts
+      }
+
+      it('作ると画像を見せて保存できる。写真と正解の位置は入れない', async () => {
+        const texts = stubCanvas()
+        try {
+          const { wrapper } = await playToFinal()
+          await button(wrapper, '結果カードを作る').trigger('click')
+          await flushPromises()
+          const dialog = wrapper.get('.card-dialog')
+          expect(dialog.get('img').attributes('src')).toBe('blob:card')
+          expect(dialog.get('img').attributes('alt')).toContain('三重県 川越町')
+          const save = dialog.findAll('a').find((a) => a.text() === '画像を保存')!
+          expect(save.attributes('href')).toBe('blob:card')
+          expect(save.attributes('download')).toMatch(/^terraclue-\d{8}\.png$/)
+          // 共有メニューがない端末では、共有のボタンを出さない
+          expect(dialog.findAll('button').some((b) => b.text() === '共有する')).toBe(false)
+          expect(texts).toContain('三重県 川越町')
+          expect(texts).toContain('5,000')
+          expect(texts).toContain('境界の出典')
+          expect(texts.join(' ')).not.toMatch(/35\.\d|136\.\d/)
+
+          await dialog.findAll('button').find((b) => b.text() === '閉じる')!.trigger('click')
+          expect(wrapper.find('.card-dialog').exists()).toBe(false)
+          expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:card')
+          wrapper.unmount()
+        } finally {
+          vi.restoreAllMocks()
+        }
+      })
+
+      it('共有メニューがある端末では、画像のファイルを共有できる', async () => {
+        stubCanvas()
+        const share = vi.fn<(data: ShareData) => Promise<void>>(async () => {})
+        vi.stubGlobal('navigator', { ...navigator, canShare: () => true, share })
+        try {
+          const { wrapper } = await playToFinal()
+          await button(wrapper, '結果カードを作る').trigger('click')
+          await flushPromises()
+          await wrapper.get('.card-dialog').findAll('button').find((b) => b.text() === '共有する')!.trigger('click')
+          await flushPromises()
+          const files = share.mock.calls[0]?.[0].files ?? []
+          expect(files).toHaveLength(1)
+          expect(files[0]!.type).toBe('image/png')
+          wrapper.unmount()
+        } finally {
+          vi.unstubAllGlobals()
+          vi.restoreAllMocks()
+        }
+      })
+
+      it('描けない端末では、作れなかったと伝える', async () => {
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+        try {
+          const { wrapper } = await playToFinal()
+          await button(wrapper, '結果カードを作る').trigger('click')
+          await flushPromises()
+          expect(wrapper.get('.card-dialog [role="alert"]').text()).toContain('画像を作れませんでした')
+          wrapper.unmount()
+        } finally {
+          vi.restoreAllMocks()
+        }
+      })
     })
 
     it('地域が1つだけ（デモ版）なら選ぶ欄は出さず、テーマの色も渡さない', () => {
