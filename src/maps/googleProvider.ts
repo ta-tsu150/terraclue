@@ -73,14 +73,6 @@ export const PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
 }
 
 /**
- * ゲームが終わったあとのふりかえりでは、風景の中を動けるようにする（もう答えは出ているので）。
- */
-export const REVIEW_PANORAMA_OPTIONS: google.maps.StreetViewPanoramaOptions = {
-  linksControl: true,
-  clickToGo: true,
-}
-
-/**
  * パノラマの中で前後に動くキー。見回す（左右の矢印）・ズーム（+/-）のキーは止めない。
  */
 const MOVE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S', 'PageUp', 'PageDown'])
@@ -381,14 +373,11 @@ export class GoogleMapProvider implements MapProvider {
   }
 
   startReview(): void {
-    const { libs, map, panorama } = this.requireMounted()
+    const { libs, map } = this.requireMounted()
     this.removeRoundMarks()
     this.locked = true
-    // 風景の中を動けるようにする（そのラウンドのパノラマに戻すのも、動くキーを止めるのもやめる）
-    this.roundPano = null
-    this.stopKeyGuard?.()
-    this.stopKeyGuard = null
-    panorama.setOptions(REVIEW_PANORAMA_OPTIONS)
+    // ふりかえりでも、出題のときと同じく風景の中は動けない（移動の操作は切ったまま、動くキーも止めたまま）。
+    // 見ているラウンドのパノラマから移ったら、そのパノラマに戻す（showPlayedPanorama が roundPano を替える）
     this.reviewMarks = this.played.map((round, index) => {
       const line = new libs.maps.Polyline({ map, path: [round.answer, round.guess], clickable: false, strokeOpacity: 0, icons: dottedLine(LINE_OPACITY.normal) })
       const guess = new this.Pin!(round.guess, 'guess')
@@ -514,6 +503,8 @@ export class GoogleMapProvider implements MapProvider {
   private showPlayedPanorama(index: number): void {
     const round = this.played[index]
     if (!round || !this.panorama) return
+    // 先に替えておく（pano_changed で、前のラウンドのパノラマに戻されないように）
+    this.roundPano = round.pano
     this.panorama.setPano(round.pano)
     this.panorama.setPov(round.pov)
     this.panorama.setZoom(0)

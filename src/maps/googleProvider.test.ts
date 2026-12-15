@@ -413,22 +413,31 @@ describe('GoogleMapProvider', () => {
       expect(map.fitBoundsCalls.at(-1)).toEqual({ north: 35.3, south: 35.1001, east: 136.3, west: 136.1 })
     })
 
-    it('ふりかえりでは風景の中を動ける（戻さない・キーを止めない）。地図にピンは置けない', async () => {
+    it('ふりかえりでも風景の中は動けない（見ているラウンドのパノラマに戻す・動くキーを止める）。地図にピンは置けない', async () => {
       const { provider, created, targets } = await playTwoRounds()
       const guesses: LatLng[] = []
       provider.onGuess((guess) => guesses.push(guess))
       provider.startReview()
       const panorama = created.panoramas[0]!
-      expect(panorama.optionChanges).toEqual([{ linksControl: true, clickToGo: true }])
+      // 移動の操作は切ったまま
+      expect(panorama.optionChanges).toEqual([])
       panorama.pano = 'next-door'
       panorama.trigger('pano_changed')
-      expect(panorama.pano).toBe('next-door')
+      expect(panorama.pano).toBe('p1')
+      // 別のラウンドを選んだら、そのラウンドのパノラマに戻す
+      provider.focusReview(1)
+      panorama.trigger('pano_changed')
+      expect(panorama.pano).toBe('p2')
+      panorama.pano = 'next-door'
+      panorama.trigger('pano_changed')
+      expect(panorama.pano).toBe('p2')
       const inner = document.createElement('div')
       targets.panorama.appendChild(inner)
       const reached: string[] = []
       inner.addEventListener('keydown', (event) => reached.push(event.key))
-      inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
-      expect(reached).toEqual(['ArrowUp'])
+      inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+      inner.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
+      expect(reached).toEqual(['ArrowLeft'])
       created.maps[0]!.trigger('click', click({ lat: 35.5, lng: 136.5 }))
       expect(guesses).toEqual([])
     })

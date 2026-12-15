@@ -79,7 +79,7 @@ const cardOpen = ref(false)
         </button>
       </div>
       <p class="result__hint">
-        ラウンドを選ぶと、その場所の風景と地図に切り替わります。風景の中も歩けます。
+        ラウンドを選ぶと、その場所の風景と地図に切り替わります。
       </p>
       <ol class="result__rounds">
         <li
