@@ -2,24 +2,24 @@
  * リンクを共有したときのプレビュー画像（OGP、1200×630）を描く。開発用（ogp.html）。
  * 描いた PNG は public/ogp.png に置き、index.html の og:image から指す。
  *
- * Google の地図・ストリートビューは入れない。市町の形は OpenStreetMap の境界なので、出典を画像に書く。
+ * 色は、ゲームを開いたときに選ばれている川越町の青（アイコンと同じ）。Google の地図・ストリートビューは入れない。
  */
-import { drawBrandMark, drawRegionShape, mixColor } from '../game/resultCard'
-import { BOUNDARY_CREDIT, REGIONS } from '../regions/regions'
+import { drawBrandMark, mixColor } from '../game/resultCard'
+import { DEFAULT_REGION_ID, findRegion } from '../regions/regions'
 
 const WIDTH = 1200
 const HEIGHT = 630
 const SANS = "system-ui, 'Segoe UI', 'Hiragino Sans', 'Yu Gothic UI', Roboto, sans-serif"
 const PAPER = '#f4f0e4'
-const ACCENT = '#e0562a'
+const ACCENT = findRegion(DEFAULT_REGION_ID).theme.light
 const TEXT_H = '#16221c'
 const TEXT = '#4f564f'
 
 /** 背景の等高線（TopoBackdrop.vue と同じ考え方の、ゆがんだ輪） */
 function drawContours(ctx: CanvasRenderingContext2D) {
   const peaks = [
-    { x: 250, y: 150, rings: 12, step: 30, seed: 0.3 },
-    { x: 980, y: 560, rings: 12, step: 34, seed: 1.7 },
+    { x: 140, y: 120, rings: 12, step: 30, seed: 0.3 },
+    { x: 1080, y: 540, rings: 12, step: 34, seed: 1.7 },
   ]
   ctx.save()
   ctx.strokeStyle = mixColor(ACCENT, '#c9bd9a', 0.22)
@@ -48,68 +48,39 @@ function drawContours(ctx: CanvasRenderingContext2D) {
   ctx.restore()
 }
 
-function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, r: number) {
-  ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + width, y, x + width, y + height, r)
-  ctx.arcTo(x + width, y + height, x, y + height, r)
-  ctx.arcTo(x, y + height, x, y, r)
-  ctx.arcTo(x, y, x + width, y, r)
-  ctx.closePath()
-}
-
 export function drawOgp(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = mixColor(ACCENT, PAPER, 0.07)
   ctx.fillRect(0, 0, WIDTH, HEIGHT)
   drawContours(ctx)
 
-  // 左：名前とひとこと
-  drawBrandMark(ctx, 84, 150, 84, ACCENT)
-  ctx.fillStyle = TEXT_H
-  ctx.font = `800 104px ${SANS}`
+  // 真ん中に、印と名前、「要はあのゲーム」、ひとこと
   ctx.textBaseline = 'alphabetic'
-  ctx.fillText('TerraClue', 188, 246)
-  ctx.font = `700 42px ${SANS}`
-  ctx.fillText('風景を見て、', 88, 320)
-  ctx.fillText('その場所を地図で当てる。', 88, 376)
-  ctx.fillStyle = TEXT
-  ctx.font = `500 30px ${SANS}`
-  ctx.fillText('地元の土地勘、ためしてみよう。', 88, 430)
-
-  ctx.font = `700 26px ${SANS}`
-  const chip = '三重県の4市町から出題'
-  const chipWidth = ctx.measureText(chip).width + 48
-  ctx.fillStyle = mixColor(ACCENT, PAPER, 0.14)
-  roundedRect(ctx, 88, 466, chipWidth, 54, 27)
-  ctx.fill()
-  ctx.fillStyle = ACCENT
-  ctx.fillText(chip, 112, 503)
-
-  // 右：4市町の形を、それぞれのテーマの色で（北から順に、左上・右上・左下・右下）
-  ctx.fillStyle = 'rgba(255, 253, 246, 0.88)'
-  roundedRect(ctx, 676, 56, 468, 500, 28)
-  ctx.fill()
-  const cell = { width: 204, height: 186 }
-  REGIONS.forEach((region, i) => {
-    const x = 700 + (i % 2) * 220
-    const y = 76 + Math.floor(i / 2) * 238
-    drawRegionShape(ctx, { area: region.area, land: region.land, bounds: region.mapBounds }, { x, y, ...cell }, region.theme.light, {
-      lineWidth: 2.5,
-    })
-    ctx.fillStyle = region.theme.light
-    ctx.font = `800 26px ${SANS}`
-    ctx.textAlign = 'center'
-    ctx.fillText(region.name, x + cell.width / 2, y + cell.height + 34)
-    ctx.textAlign = 'left'
-  })
-
-  ctx.fillStyle = TEXT
-  ctx.font = `400 16px ${SANS}`
-  ctx.textAlign = 'right'
-  ctx.fillText(BOUNDARY_CREDIT, 1144, 594)
+  ctx.font = `800 128px ${SANS}`
+  const name = 'TerraClue'
+  const markSize = 100
+  const gap = 28
+  const nameWidth = ctx.measureText(name).width
+  const left = (WIDTH - markSize - gap - nameWidth) / 2
+  drawBrandMark(ctx, left, 120, markSize, ACCENT)
+  ctx.fillStyle = TEXT_H
   ctx.textAlign = 'left'
+  ctx.fillText(name, left + markSize + gap, 232)
+
+  ctx.textAlign = 'center'
+  ctx.fillStyle = ACCENT
+  ctx.font = `800 64px ${SANS}`
+  ctx.fillText('要はあのゲーム', WIDTH / 2, 356)
+
+  ctx.fillStyle = TEXT_H
+  ctx.font = `600 34px ${SANS}`
+  ctx.fillText('風景を見て、その場所を地図で当てる。', WIDTH / 2, 438)
+  ctx.fillStyle = TEXT
+  ctx.font = `500 28px ${SANS}`
+  ctx.fillText('地元の土地勘、ためしてみよう。', WIDTH / 2, 486)
+
   ctx.font = `500 22px ${SANS}`
-  ctx.fillText('ta-tsu150.github.io/terraclue', 88, 594)
+  ctx.fillText('ta-tsu150.github.io/terraclue', WIDTH / 2, 586)
+  ctx.textAlign = 'left'
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>('#ogp')
