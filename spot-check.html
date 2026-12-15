@@ -14,10 +14,11 @@
   <body>
     <h1>ランダム出題の確認（開発用・本番には含まれない）</h1>
     <p>
-      ゲームと同じように四日市市の中にランダムな候補を作り、それぞれの近くに Google 公式の屋外パノラマがあるかを
+      ゲームと同じように、選んだ地域の中にランダムな候補を作り、それぞれの近くに Google 公式の屋外パノラマがあるかを
       StreetViewService.getPanorama だけで調べる。地図もパノラマも作らないので、Map loads には数えられない
       （関門2の実測で、getPanorama は数に入らなかった）。座標は画面にも出さず、どこにも保存しない。
     </p>
+    <label>地域 <select id="region"></select></label>
     <label>探す半径（m） <input id="radius" type="number" min="10" value="400" /></label>
     <button id="run" type="button">調べる</button>
     <div id="result"></div>
