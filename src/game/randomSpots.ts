@@ -28,17 +28,18 @@ export function randomSpotsInArea(options: RandomSpotOptions): Spot[] {
   const spots: Spot[] = []
   const maxTries = count * 200
   for (let tries = 0; tries < maxTries && spots.length < count; tries += 1) {
+    // 先に丸めてから確かめる（丸めた後で、境界の外や間隔の不足にならないように）
     const point = {
-      lat: bounds.south + (bounds.north - bounds.south) * random(),
-      lng: bounds.west + (bounds.east - bounds.west) * random(),
+      lat: Number((bounds.south + (bounds.north - bounds.south) * random()).toFixed(6)),
+      lng: Number((bounds.west + (bounds.east - bounds.west) * random()).toFixed(6)),
     }
     if (!isInsideArea(point, area)) continue
     if (spots.some((spot) => haversineDistanceMeters(spot, point) < minSpacingMeters)) continue
     spots.push({
       id: `${regionId}-random-${spots.length + 1}`,
       regionId,
-      lat: Number(point.lat.toFixed(6)),
-      lng: Number(point.lng.toFixed(6)),
+      lat: point.lat,
+      lng: point.lng,
       heading: Math.floor(random() * 360),
       enabled: true,
     })
