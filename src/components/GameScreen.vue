@@ -8,6 +8,7 @@ import { formatDistance, formatScore } from '../game/format'
 import { MAX_ROUND_SCORE } from '../game/scoring'
 import type { RoundResult } from '../game/session'
 import BrandMark from './BrandMark.vue'
+import QuitDialog from './QuitDialog.vue'
 
 const props = defineProps<{
   phase: GamePhase
@@ -21,6 +22,8 @@ const props = defineProps<{
   phoneLayout?: PhoneLayout
   /** PC の幅で大きく出すほう。省略すると風景 */
   wideLayout?: WideLayout
+  /** 1日の回数を数えているか（やめる前の確認で、回数は戻らないと伝える） */
+  countsPlays?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -99,6 +102,14 @@ function onKeydown(event: KeyboardEvent): void {
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+/** 「やめる」の確認を出しているか。押し間違いで、遊んでいたゲームが消えないように */
+const confirmingQuit = ref(false)
+
+function quit(): void {
+  confirmingQuit.value = false
+  emit('quit')
+}
 
 const verdict = computed(() => {
   const score = props.lastResult?.score ?? 0
@@ -221,7 +232,7 @@ const verdict = computed(() => {
           <button
             class="game__quit"
             type="button"
-            @click="emit('quit')"
+            @click="confirmingQuit = true"
           >
             やめる
           </button>
@@ -313,6 +324,12 @@ const verdict = computed(() => {
         </template>
       </section>
     </aside>
+    <QuitDialog
+      v-if="confirmingQuit"
+      :counts-plays="!!props.countsPlays"
+      @quit="quit"
+      @resume="confirmingQuit = false"
+    />
   </main>
 </template>
 

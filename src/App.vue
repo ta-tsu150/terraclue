@@ -148,6 +148,7 @@ function start(): void {
       :is-last-round="isLastRound"
       :phone-layout="display.phoneLayout"
       :wide-layout="display.wideLayout"
+      :counts-plays="game.dailyLimit !== null"
       @update:wide-layout="setWideLayout"
       @ready="game.begin"
       @confirm="game.confirm"

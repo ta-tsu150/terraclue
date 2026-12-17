@@ -50,6 +50,12 @@ function setup(rounds = 2, playLimit: PlayLimit | null = null) {
   return { wrapper, providers }
 }
 
+/** プレイ中の「やめる」から、確認で「やめてホームへ」を選ぶ */
+async function quit(wrapper: ReturnType<typeof setup>['wrapper']) {
+  await button(wrapper, 'やめる').trigger('click')
+  await button(wrapper, 'やめてホームへ').trigger('click')
+}
+
 function button(wrapper: ReturnType<typeof setup>['wrapper'], label: string) {
   const found = wrapper.findAll('button').find((b) => b.text() === label)
   if (!found) throw new Error(`ボタン「${label}」がない`)
@@ -162,10 +168,12 @@ describe('App', () => {
     const { wrapper, providers } = setup(1, playLimit)
     expect(wrapper.text()).toContain('今日はあと 2 ゲーム遊べます')
 
-    // 1ゲーム目は途中でやめても1ゲームと数える（地図はもう読み込んでいる）
+    // 1ゲーム目は途中でやめても1ゲームと数える（地図はもう読み込んでいる）。確認でもそう伝える
     await button(wrapper, 'はじめる').trigger('click')
     await flushPromises()
     await button(wrapper, 'やめる').trigger('click')
+    expect(wrapper.find('dialog.quit').text()).toContain('今日遊んだ 1 ゲームに数えます')
+    await button(wrapper, 'やめてホームへ').trigger('click')
     expect(wrapper.text()).toContain('今日はあと 1 ゲーム遊べます')
 
     // 2ゲーム目を最後まで遊ぶ
@@ -268,10 +276,10 @@ describe('App', () => {
       expect(wrapper.find('.game--guessing').exists()).toBe(true)
 
       // 2回目のゲームを始めて、待つ間にやめる
-      await button(wrapper, 'やめる').trigger('click')
+      await quit(wrapper)
       await button(wrapper, 'はじめる').trigger('click')
       await flushPromises()
-      await button(wrapper, 'やめる').trigger('click')
+      await quit(wrapper)
       await vi.advanceTimersByTimeAsync(1000)
       expect(wrapper.text()).toContain('はじめる')
       expect(wrapper.find('.game').exists()).toBe(false)
@@ -300,17 +308,26 @@ describe('App', () => {
     await button(wrapper, 'はじめる').trigger('click')
     await flushPromises()
     expect(made).toBe(1)
-    await button(wrapper, 'やめる').trigger('click')
+    await quit(wrapper)
     await button(wrapper, 'はじめる').trigger('click')
     await flushPromises()
     expect(made).toBe(2)
   })
 
-  it('途中でやめるとホームに戻る', async () => {
+  it('途中でやめるときは確認する。続けるとそのまま、やめるとホームに戻る', async () => {
     const { wrapper } = setup()
     await button(wrapper, 'はじめる').trigger('click')
     await flushPromises()
     await button(wrapper, 'やめる').trigger('click')
+    expect(wrapper.find('dialog.quit').text()).toContain('ゲームをやめる？')
+    // 回数を数えないとき（デモ版）は、回数の話をしない
+    expect(wrapper.find('dialog.quit').text()).not.toContain('1 ゲームに数えます')
+    await button(wrapper, '続ける').trigger('click')
+    expect(wrapper.find('dialog.quit').exists()).toBe(false)
+    expect(wrapper.text()).toContain('ラウンド 1 / 2')
+
+    await quit(wrapper)
+    expect(wrapper.find('dialog.quit').exists()).toBe(false)
     expect(wrapper.text()).toContain('はじめる')
   })
 
@@ -381,7 +398,7 @@ describe('App', () => {
       await button(wrapper, 'はじめる').trigger('click')
       await flushPromises()
       expect(made).toEqual(['a'])
-      await button(wrapper, 'やめる').trigger('click')
+      await quit(wrapper)
 
       // ホームに戻っても、選んだ地域のまま
       expect(radios(wrapper)[0]!.attributes('aria-checked')).toBe('true')
