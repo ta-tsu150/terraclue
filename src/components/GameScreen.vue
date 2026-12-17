@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { GamePhase } from '../composables/useGame'
 import { useCountUp } from '../composables/useCountUp'
+import { NARROW_QUERY, useMediaQuery } from '../composables/useMediaQuery'
+import type { PhoneLayout, WideLayout } from '../game/displaySettings'
 import { formatDistance, formatScore } from '../game/format'
 import { MAX_ROUND_SCORE } from '../game/scoring'
 import type { RoundResult } from '../game/session'
@@ -15,6 +17,10 @@ const props = defineProps<{
   lastResult: RoundResult | null
   totalScore: number
   isLastRound: boolean
+  /** スマートフォンの幅での配置（ホームの設定で選ぶ）。省略すると上下に並べる */
+  phoneLayout?: PhoneLayout
+  /** PC の幅で大きく出すほう。省略すると風景 */
+  wideLayout?: WideLayout
 }>()
 
 const emit = defineEmits<{
@@ -22,6 +28,7 @@ const emit = defineEmits<{
   confirm: []
   next: []
   quit: []
+  'update:wideLayout': [layout: WideLayout]
 }>()
 
 // 地図サービスがこの2つの要素の中身を作る。Vue はこの中に何も描かない
@@ -38,11 +45,31 @@ const roundScore = computed(() => (props.phase === 'roundResult' ? (props.lastRe
 const shownScore = useCountUp(roundScore)
 const shownTotal = useCountUp(computed(() => props.totalScore), 500)
 
+/**
+ * 配置。どれも CSS の並べ方を変えるだけで、地図と風景の要素は作り直さない（Google への読み込みは増えない）。
+ * - スマートフォンの幅で「切り替え」を選んでいるとき：風景と地図のどちらかを大きく出し、下のボタンで行き来する。
+ *   最終結果（ふりかえり）は、両方を同時に見たいので、いつもの上下の並びにする。
+ * - PC の幅：大きく出すほう（風景か地図）を、左上のボタンで入れ替える。
+ */
+const narrow = useMediaQuery(NARROW_QUERY)
+const switching = computed(() => narrow.value && props.phoneLayout === 'switch' && props.phase !== 'final')
+/** 切り替えの配置で、いま見せているほう。ラウンドの始めは風景、結果が出たら地図（正解までの線を見せる） */
+const view = ref<'panorama' | 'map'>('panorama')
+watch(
+  () => props.phase,
+  (phase) => {
+    if (phase === 'loading') view.value = 'panorama'
+    else if (phase === 'roundResult') view.value = 'map'
+  },
+)
+const mapLarge = computed(() => !narrow.value && props.wideLayout === 'map')
+
 /** 指で操作する端末（スマートフォンなど）では「タップ」と言う */
 const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
 const hint = computed(() => {
   if (props.phase === 'loading') return '読み込み中…'
   if (props.hasGuess) return 'この場所でよければ回答する'
+  if (switching.value && view.value === 'panorama') return '地図を開いてピンを置く'
   return touch ? '地図をタップしてピンを置く' : '地図をクリックしてピンを置く'
 })
 
@@ -58,7 +85,8 @@ function supportsElementFullscreen(): boolean {
 }
 const canExpand = !supportsElementFullscreen()
 const expanded = ref(false)
-const showExpand = computed(() => canExpand && props.phase !== 'loading')
+// 切り替えの配置では風景がもう大きいので出さない
+const showExpand = computed(() => canExpand && props.phase !== 'loading' && !switching.value)
 watch(
   () => [props.phase, props.roundNumber],
   () => {
@@ -84,7 +112,16 @@ const verdict = computed(() => {
 <template>
   <main
     class="game"
-    :class="[`game--${props.phase}`, { 'game--expanded': expanded }]"
+    :class="[
+      `game--${props.phase}`,
+      {
+        'game--expanded': expanded,
+        'game--switch': switching,
+        'game--show-map': switching && view === 'map',
+        'game--map-large': mapLarge,
+        'game--expandable': showExpand,
+      },
+    ]"
   >
     <div class="game__stage">
       <!--
@@ -114,7 +151,7 @@ const verdict = computed(() => {
       <!-- 左上は Google の表示（ロゴ・著作権は下、ズームは右下）と重ならない -->
       <button
         v-if="showExpand"
-        class="game__expand"
+        class="game__float game__expand"
         type="button"
         @click="expanded = !expanded"
       >
@@ -136,6 +173,23 @@ const verdict = computed(() => {
         {{ expanded ? '地図に戻る' : '風景を広げる' }}
       </button>
     </div>
+    <!-- PC の幅だけ。大きく出しているほう（風景か地図）の左上に置く -->
+    <button
+      v-if="!narrow && !expanded"
+      class="game__float game__swap"
+      type="button"
+      @click="emit('update:wideLayout', mapLarge ? 'panorama' : 'map')"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        aria-hidden="true"
+      >
+        <path d="M7 4 3 8l4 4M3 8h13M17 20l4-4-4-4M21 16H8" />
+      </svg>
+      {{ mapLarge ? '風景を大きく' : '地図を大きく' }}
+    </button>
     <aside class="game__side">
       <header
         v-if="props.phase !== 'final'"
@@ -210,13 +264,23 @@ const verdict = computed(() => {
           >
             <span :style="{ transform: `scaleX(${props.lastResult.score / MAX_ROUND_SCORE})` }" />
           </div>
-          <button
-            class="button button--primary"
-            type="button"
-            @click="emit('next')"
-          >
-            {{ props.isLastRound ? '最終結果へ' : '次のラウンドへ' }}
-          </button>
+          <div class="game__actions">
+            <button
+              v-if="switching"
+              class="button game__view-toggle"
+              type="button"
+              @click="view = view === 'map' ? 'panorama' : 'map'"
+            >
+              {{ view === 'map' ? '風景を見る' : '地図を開く' }}
+            </button>
+            <button
+              class="button button--primary"
+              type="button"
+              @click="emit('next')"
+            >
+              {{ props.isLastRound ? '最終結果へ' : '次のラウンドへ' }}
+            </button>
+          </div>
         </template>
         <template v-else>
           <p class="game__hint">
@@ -227,14 +291,25 @@ const verdict = computed(() => {
             />
             {{ hint }}
           </p>
-          <button
-            class="button button--primary"
-            type="button"
-            :disabled="props.phase !== 'guessing' || !props.hasGuess"
-            @click="emit('confirm')"
-          >
-            回答する
-          </button>
+          <!-- 切り替えのボタンは、親指の届く下の欄に、回答のボタンと並べる -->
+          <div class="game__actions">
+            <button
+              v-if="switching"
+              class="button game__view-toggle"
+              type="button"
+              @click="view = view === 'map' ? 'panorama' : 'map'"
+            >
+              {{ view === 'map' ? '風景を見る' : '地図を開く' }}
+            </button>
+            <button
+              class="button button--primary"
+              type="button"
+              :disabled="props.phase !== 'guessing' || !props.hasGuess"
+              @click="emit('confirm')"
+            >
+              回答する
+            </button>
+          </div>
         </template>
       </section>
     </aside>
@@ -242,16 +317,35 @@ const verdict = computed(() => {
 </template>
 
 <style scoped>
+/*
+ * 並べ方は、この1つのグリッドで決める（右の欄の中身も、.game__side を飛ばしてここに直接並ぶ）。
+ * 風景（stage）と地図（map）の置き場所を入れ替えるだけで、配置を変えられるように。
+ * PC：左の大きな欄に風景、右の列に上から状況・地図・回答の欄。
+ */
 .game {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 22rem;
+  grid-template-rows: auto minmax(12rem, 1fr) auto;
+  grid-template-areas:
+    'stage status'
+    'stage map'
+    'stage panel';
   height: 100dvh;
   background: var(--bg);
+}
+
+/* PC で地図を大きくしたとき：左の大きな欄に地図、右の列に風景 */
+.game--map-large {
+  grid-template-areas:
+    'map status'
+    'map stage'
+    'map panel';
 }
 
 /* ---------- 風景 ---------- */
 
 .game__stage {
+  grid-area: stage;
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -343,11 +437,8 @@ const verdict = computed(() => {
   }
 }
 
-/* 風景を広げるボタン。風景の上に置くので、どの風景の上でも読める色にする */
-.game__expand {
-  position: absolute;
-  top: calc(0.6rem + env(safe-area-inset-top));
-  left: calc(0.6rem + env(safe-area-inset-left));
+/* 風景や地図の上に浮かべるボタン（風景を広げる・入れ替える）。どの風景・地図の上でも読める色にする */
+.game__float {
   display: inline-flex;
   gap: 0.35rem;
   align-items: center;
@@ -365,7 +456,37 @@ const verdict = computed(() => {
   z-index: 1;
 }
 
-.game__expand svg {
+.game__float:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 左上は Google の表示（ロゴ・著作権は下、全画面は右上、ズームは右下）と重ならない */
+.game__expand {
+  position: absolute;
+  top: calc(0.6rem + env(safe-area-inset-top));
+  left: calc(0.6rem + env(safe-area-inset-left));
+}
+
+/* 入れ替えのボタンは、大きく出しているほうの欄の左上に重ねる */
+.game__swap {
+  grid-area: stage;
+  align-self: start;
+  justify-self: start;
+  margin: calc(0.6rem + env(safe-area-inset-top)) 0 0 calc(0.6rem + env(safe-area-inset-left));
+  z-index: 2;
+}
+
+.game--map-large .game__swap {
+  grid-area: map;
+}
+
+/* 風景を広げるボタンもあるとき（全画面にできない端末の横向き）は、その下に置く */
+.game--expandable:not(.game--map-large) .game__swap {
+  margin-top: calc(3.3rem + env(safe-area-inset-top));
+}
+
+.game__float svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 2.2;
@@ -375,15 +496,28 @@ const verdict = computed(() => {
 
 /* ---------- 右（下）の欄 ---------- */
 
+/* 中身は .game のグリッドに直接並べる（入れ替えのため）。枠と背景は中身のほうで持つ */
 .game__side {
-  display: grid;
-  grid-template-rows: auto minmax(12rem, 1fr) auto;
-  min-height: 0;
-  border-left: 1px solid var(--border);
+  display: contents;
+}
+
+.game__status,
+.game__panel {
   background: var(--surface);
 }
 
+/* PC：右の列に、左の仕切りの線を引く（右の列に入ったほうの地図か風景にも） */
+@media (min-width: 769px) {
+  .game__status,
+  .game__panel,
+  .game:not(.game--map-large) .game__map,
+  .game--map-large .game__stage {
+    border-left: 1px solid var(--border);
+  }
+}
+
 .game__status {
+  grid-area: status;
   display: flex;
   gap: 0.5rem;
   align-items: center;
@@ -452,10 +586,15 @@ const verdict = computed(() => {
 }
 
 .game__map {
+  grid-area: map;
+  /* Google の中の重なり順をこの中に閉じ込めて、上に重ねる入れ替えのボタンが隠れないようにする */
+  position: relative;
+  z-index: 0;
   min-height: 0;
 }
 
 .game__panel {
+  grid-area: panel;
   display: grid;
   gap: 0.5rem;
   /* 回答中と結果表示で高さが変わると地図が伸び縮みするので、結果表示（いちばん高い）に合わせて固定する。
@@ -469,6 +608,19 @@ const verdict = computed(() => {
 
 .game__panel p {
   margin: 0;
+}
+
+.game__actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.game__actions .button--primary {
+  flex: 1;
+}
+
+.game__view-toggle {
+  flex: none;
 }
 
 .game__hint {
@@ -556,10 +708,8 @@ const verdict = computed(() => {
 /* PC：左に風景、右に地図と結果。結果の欄だけをスクロールする */
 .game--final {
   grid-template-columns: minmax(0, 1fr) 26rem;
-}
-
-.game--final .game__side {
-  grid-template-rows: minmax(14rem, 40%) minmax(0, 1fr);
+  /* 状況の行は出さない（高さ 0） */
+  grid-template-rows: auto minmax(14rem, 40%) minmax(0, 1fr);
 }
 
 .game__panel--final {
@@ -581,12 +731,12 @@ const verdict = computed(() => {
   /* 地図を広く取る。下の欄はヒント（または結果）1行とボタンだけにする */
   .game {
     grid-template-columns: 1fr;
-    grid-template-rows: 36dvh minmax(0, 1fr);
-  }
-
-  .game__side {
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    border-left: 0;
+    grid-template-rows: 36dvh auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'stage'
+      'status'
+      'map'
+      'panel';
   }
 
   .game__status {
@@ -636,19 +786,42 @@ const verdict = computed(() => {
   /* 最終結果：風景と地図は画面の上に残し、下の結果だけをスクロールする（選んだラウンドがすぐ見えるように） */
   .game--final {
     grid-template-columns: 1fr;
-    grid-template-rows: 30dvh minmax(0, 1fr);
+    grid-template-rows: 30dvh auto minmax(0, 0.7fr) minmax(0, 1.3fr);
   }
 
-  .game--final .game__side {
-    grid-template-rows: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  /*
+   * 切り替えの配置：上に状況、真ん中に風景か地図のどちらか、下に回答の欄。
+   * 2つを同じ場所に重ね、見せないほうは visibility で隠す（大きさを保つので、地図と風景は作り直さずに済む）
+   */
+  .game.game--switch {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'status'
+      'view'
+      'panel';
   }
 
+  .game--switch .game__stage,
+  .game--switch .game__map {
+    grid-area: view;
+  }
+
+  .game--switch.game--show-map .game__stage,
+  .game--switch:not(.game--show-map) .game__map {
+    visibility: hidden;
+  }
+
+  /* 状況の欄が画面の一番上に来るので、iPhone の切り欠きの下まで下げる */
+  .game--switch .game__status {
+    padding-top: calc(0.4rem + env(safe-area-inset-top));
+  }
 }
 
 /* 風景を広げたとき：風景だけを画面いっぱいに（PC 向けの横並びでも、スマートフォン向けの縦並びでも） */
 .game.game--expanded {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: 'stage';
 }
 
 .game--expanded .game__side {

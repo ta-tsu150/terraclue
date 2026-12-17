@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import BrandMark from './components/BrandMark.vue'
 import GameScreen from './components/GameScreen.vue'
 import HomeScreen from './components/HomeScreen.vue'
 import IntroOverlay from './components/IntroOverlay.vue'
 import ResultPanel from './components/ResultPanel.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
 import TermsDialog from './components/TermsDialog.vue'
 import { useGame } from './composables/useGame'
 import { useRegionTheme } from './composables/useRegionTheme'
+import { memoryDisplaySettingsStore, type DisplaySettings, type DisplaySettingsStore, type WideLayout } from './game/displaySettings'
 import type { PlayLimit } from './game/playLimit'
 import type { RegionChoice } from './game/setup'
 import type { TermsConsent } from './game/termsConsent'
@@ -29,6 +31,8 @@ const props = defineProps<{
   termsConsent?: TermsConsent | null
   /** 地図以外に使ったデータの出典（ホームに出す） */
   credits?: readonly string[]
+  /** プレイ画面の配置の設定の保存先。省略すると、開いている間だけ覚える */
+  displaySettings?: DisplaySettingsStore
   /** 最初の演出を出すか（main.ts が決める） */
   showIntro?: boolean
   /** 各ラウンドの読み込み画面を、少なくとも見せる時間（ms） */
@@ -84,6 +88,16 @@ function acceptTerms(): void {
   termsMode.value = null
 }
 
+// プレイ画面の配置（ホームの歯車、PC ではプレイ中のボタンでも変える）。変えたらすぐ保存する
+const displayStore = props.displaySettings ?? memoryDisplaySettingsStore()
+const display = ref<DisplaySettings>(displayStore.load())
+watch(display, (settings) => displayStore.save(settings))
+const settingsOpen = ref(false)
+
+function setWideLayout(layout: WideLayout): void {
+  display.value = { ...display.value, wideLayout: layout }
+}
+
 function start(): void {
   if (!termsAccepted.value) {
     termsMode.value = 'consent'
@@ -116,6 +130,7 @@ function start(): void {
       :show-terms="!!props.termsConsent"
       @start="start"
       @terms="termsMode = 'info'"
+      @settings="settingsOpen = true"
     />
     <!--
       最終結果もゲームの画面の中に出す（地図とパノラマを残して、ふりかえりに使うため）。
@@ -131,6 +146,9 @@ function start(): void {
       :last-result="lastResult"
       :total-score="totalScore"
       :is-last-round="isLastRound"
+      :phone-layout="display.phoneLayout"
+      :wide-layout="display.wideLayout"
+      @update:wide-layout="setWideLayout"
       @ready="game.begin"
       @confirm="game.confirm"
       @next="game.next"
@@ -177,6 +195,13 @@ function start(): void {
     :mode="termsMode"
     @accept="acceptTerms"
     @close="termsMode = null"
+  />
+  <SettingsDialog
+    v-if="settingsOpen && screensVisible && phase === 'home'"
+    v-model:settings="display"
+    :rounds="game.rounds"
+    :daily-limit="game.dailyLimit"
+    @close="settingsOpen = false"
   />
 </template>
 

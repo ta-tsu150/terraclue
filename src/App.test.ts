@@ -2,6 +2,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
+import { NARROW_QUERY } from './composables/useMediaQuery'
+import { memoryDisplaySettingsStore, type DisplaySettingsStore } from './game/displaySettings'
 import { FakeMapProvider } from './game/fakeProvider'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
 import type { RegionChoice } from './game/setup'
@@ -656,6 +658,146 @@ describe('風景を広げる', () => {
       wrapper.unmount()
     } finally {
       Reflect.deleteProperty(document, 'fullscreenEnabled')
+    }
+  })
+})
+
+describe('設定と遊び方', () => {
+  function mountWithSettings(store: DisplaySettingsStore, rounds = 2) {
+    const providers: FakeMapProvider[] = []
+    const wrapper = mount(App, {
+      attachTo: document.body,
+      props: {
+        regions: [
+          testRegion({
+            createProvider: () => {
+              const provider = new FakeMapProvider()
+              providers.push(provider)
+              return provider
+            },
+          }),
+        ],
+        isDemo: false,
+        rounds,
+        displaySettings: store,
+      },
+    })
+    return { wrapper, providers }
+  }
+
+  /** スマートフォンの幅のふりをする（matchMedia が、狭い画面のクエリにだけあてはまる） */
+  function pretendNarrow() {
+    return vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === NARROW_QUERY,
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    )
+  }
+
+  it('ホームの歯車から開いて、遊び方を読める。閉じるとホームに戻る', async () => {
+    const { wrapper } = mountWithSettings(memoryDisplaySettingsStore())
+    await wrapper.find('button[aria-label="設定と遊び方"]').trigger('click')
+    const dialog = () => wrapper.find('dialog.settings')
+    expect(dialog().exists()).toBe(true)
+    // 開くと設定のタブ。PC の幅では、PC の配置を選ぶ
+    expect(dialog().text()).toContain('風景を大きく')
+    expect(dialog().text()).not.toContain('切り替え')
+
+    await button(wrapper, '遊び方').trigger('click')
+    expect(dialog().text()).toContain('地図にピンを置いて回答')
+    expect(dialog().text()).toContain('2ラウンドで 10,000点満点')
+
+    await button(wrapper, '閉じる').trigger('click')
+    expect(wrapper.find('dialog.settings').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('PC：設定で地図を大きくすると、プレイ画面で地図が大きい側に来る。プレイ中のボタンで戻せて、覚えておく', async () => {
+    const store = memoryDisplaySettingsStore()
+    const { wrapper } = mountWithSettings(store)
+    await wrapper.find('button[aria-label="設定と遊び方"]').trigger('click')
+    await wrapper.find('input[name="wide-layout"][value="map"]').setValue(true)
+    expect(store.load().wideLayout).toBe('map')
+    await button(wrapper, '閉じる').trigger('click')
+
+    await button(wrapper, 'はじめる').trigger('click')
+    await flushPromises()
+    const game = () => wrapper.find('main.game')
+    expect(game().classes()).toContain('game--map-large')
+
+    await button(wrapper, '風景を大きく').trigger('click')
+    expect(game().classes()).not.toContain('game--map-large')
+    expect(store.load().wideLayout).toBe('panorama')
+    await button(wrapper, '地図を大きく').trigger('click')
+    expect(game().classes()).toContain('game--map-large')
+    expect(store.load().wideLayout).toBe('map')
+    wrapper.unmount()
+  })
+
+  it('スマートフォン：「切り替え」では風景と地図を行き来できる。結果が出たら地図、次のラウンドは風景から', async () => {
+    const spy = pretendNarrow()
+    try {
+      const store = memoryDisplaySettingsStore()
+      const { wrapper, providers } = mountWithSettings(store)
+      await wrapper.find('button[aria-label="設定と遊び方"]').trigger('click')
+      expect(wrapper.find('dialog.settings').text()).not.toContain('風景を大きく')
+      await wrapper.find('input[name="phone-layout"][value="switch"]').setValue(true)
+      expect(store.load().phoneLayout).toBe('switch')
+      await button(wrapper, '閉じる').trigger('click')
+
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      const game = () => wrapper.find('main.game')
+      expect(game().classes()).toContain('game--switch')
+      expect(game().classes()).not.toContain('game--show-map')
+      expect(wrapper.text()).toContain('地図を開いてピンを置く')
+      // PC 用の入れ替えボタンと、iPhone 用の「風景を広げる」は出さない
+      expect(wrapper.findAll('button').some((b) => b.text() === '地図を大きく')).toBe(false)
+      expect(wrapper.findAll('button').some((b) => b.text() === '風景を広げる')).toBe(false)
+
+      await button(wrapper, '地図を開く').trigger('click')
+      expect(game().classes()).toContain('game--show-map')
+      const provider = providers[0]!
+      provider.placeGuess(provider.shown[0]!)
+      await flushPromises()
+      await button(wrapper, '風景を見る').trigger('click')
+      expect(game().classes()).not.toContain('game--show-map')
+
+      // 回答すると、正解までの線を見せるため地図に切り替わる
+      await button(wrapper, '回答する').trigger('click')
+      expect(game().classes()).toContain('game--show-map')
+      await button(wrapper, '次のラウンドへ').trigger('click')
+      await flushPromises()
+      expect(game().classes()).not.toContain('game--show-map')
+
+      // 最終結果（ふりかえり）は、いつもの上下の並び
+      provider.placeGuess(provider.shown[1]!)
+      await flushPromises()
+      await button(wrapper, '回答する').trigger('click')
+      await button(wrapper, '最終結果へ').trigger('click')
+      await flushPromises()
+      expect(game().classes()).not.toContain('game--switch')
+      wrapper.unmount()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('標準の配置では、切り替えのボタンを出さない', async () => {
+    const spy = pretendNarrow()
+    try {
+      const { wrapper } = mountWithSettings(memoryDisplaySettingsStore())
+      await button(wrapper, 'はじめる').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('main.game').classes()).not.toContain('game--switch')
+      expect(wrapper.findAll('button').some((b) => b.text() === '地図を開く')).toBe(false)
+      wrapper.unmount()
+    } finally {
+      spy.mockRestore()
     }
   })
 })

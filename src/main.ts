@@ -3,6 +3,7 @@ import './style.css'
 import App from './App.vue'
 import { DemoMapProvider } from './demo/demoProvider'
 import { DEMO_BOUNDS, DEMO_SPOTS } from './demo/demoSpots'
+import { createDisplaySettingsStore } from './game/displaySettings'
 import { createPlayLimit, type PlayLimit } from './game/playLimit'
 import { chooseProviderKind } from './game/providerChoice'
 import type { RegionChoice } from './game/setup'
@@ -102,5 +103,10 @@ function shouldShowIntro(): boolean {
 
 void chooseProvider().then((provider) => {
   // 各ラウンドの始めに「ROUND 2 / 5」を少し見せて、切り替わりの間をつくる
-  createApp(App, { ...provider, showIntro: shouldShowIntro(), roundIntroMs: 900 }).mount('#app')
+  createApp(App, {
+    ...provider,
+    displaySettings: createDisplaySettingsStore(),
+    showIntro: shouldShowIntro(),
+    roundIntroMs: 900,
+  }).mount('#app')
 })

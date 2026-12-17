@@ -25,7 +25,7 @@ const props = defineProps<{
   showTerms?: boolean
 }>()
 
-const emit = defineEmits<{ start: []; terms: []; 'update:regionId': [id: string] }>()
+const emit = defineEmits<{ start: []; terms: []; settings: []; 'update:regionId': [id: string] }>()
 
 /**
  * 作者のほかの作品を並べたページ（ポートフォリオの Playground）。
@@ -41,6 +41,28 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
 <template>
   <main class="home">
     <TopoBackdrop />
+    <!-- 設定（プレイ画面の配置）と遊び方 -->
+    <button
+      class="home__settings"
+      type="button"
+      aria-label="設定と遊び方"
+      title="設定と遊び方"
+      @click="emit('settings')"
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="22"
+        height="22"
+        aria-hidden="true"
+      >
+        <circle
+          cx="12"
+          cy="12"
+          r="3"
+        />
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" />
+      </svg>
+    </button>
     <div class="home__inner">
       <div class="home__brand">
         <BrandMark :size="44" />
@@ -171,6 +193,51 @@ const onlyRegion = computed(() => (props.regions.length === 1 ? props.regions[0]
   place-items: center;
   min-height: 100dvh;
   overflow: hidden;
+}
+
+.home__settings {
+  position: absolute;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  right: calc(0.75rem + env(safe-area-inset-right));
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-h);
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter: blur(4px);
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    transform 0.4s var(--ease-out);
+}
+
+.home__settings svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.home__settings:hover {
+  border-color: var(--accent);
+  transform: rotate(45deg);
+}
+
+.home__settings:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home__settings:hover {
+    transform: none;
+  }
 }
 
 .home__inner {
